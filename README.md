@@ -54,10 +54,10 @@ The twist: your father used to stay open until midnight to serve people who had 
 
 All 1280×720 JPEG, ≤256 KiB, real renders from staged runs (`?shot=N`, frozen with `window.__shotReady`):
 
-- `screenshots/1-cover.jpg` (153,133 B, sha `4d7534bc…`) — the warung at night, petromaks lit, cat on the counter, Mbak Berpayung at the bamboo fence.
-- `screenshots/2-puzzle.jpg` (156,469 B, sha `3f2df635…`) — Pak Kafan at the cart, "NOTA TUA DITEMUKAN", fuel 68%.
-- `screenshots/3-dialogue.jpg` (157,663 B, sha `a7f58692…`) — Mbak Berpayung ordering, "Mas, jangan terlalu lama ya. Saya sudah ditunggu.", cat under the cart, fuel 74%.
-- `screenshots/4-ending.jpg` (78,931 B, sha `071c900a…`) — the true-ending payoff: Bapak full-bleed with the dawn breaking, "ENDING — PESANAN TERAKHIR SELESAI", 00:00, fuel 61%.
+- `screenshots/1-cover.jpg` (181,794 B, sha `0c89130b…`) — the warung at night, petromaks lit, cat on the counter, Mbak Berpayung at the bamboo fence.
+- `screenshots/2-puzzle.jpg` (184,364 B, sha `09417a02…`) — Pak Kafan at the cart, "NOTA TUA DITEMUKAN", fuel 68%.
+- `screenshots/3-dialogue.jpg` (186,069 B, sha `2602a82f…`) — Mbak Berpayung ordering, "Mas, jangan terlalu lama ya. Saya sudah ditunggu.", cat under the cart, fuel 74%.
+- `screenshots/4-ending.jpg` (98,257 B, sha `e23f579c…`) — the true-ending payoff: Bapak full-bleed with the dawn breaking, "ENDING — PESANAN TERAKHIR SELESAI", 00:00, fuel 61%.
 
 ## Tests and determinism
 
@@ -83,7 +83,7 @@ Serve `game/` with any static server (`node serve.ts`, then open http://localhos
 
 ## Known gaps (honest)
 
-- The scene is a painted photo background with 3D character sprites (R3); the ghost figures stay stylised renders, not live photography.
+- The scene is a painted photo background with 2.5D layered character sprites (R3): soft contact shadows falling left away from the petromaks, flipped-sprite reflections on the wet road, and foreground occlusion (near bamboo fence, roadside grass, front rain) — all drawn in code, no new asset files. The ghost figures stay stylised renders, not live photography.
 - The cover carries 8 label pills and reads crowded at thumbnail size.
 - `game/src/render.js` is a 752-line monolith.
 - The cat's father-shaped shadow in shot 3 reads as a dark lump at 768 px thumbnail (clearer at full size).

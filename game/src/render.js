@@ -64,6 +64,9 @@ const rand = mulberry(20261206);
 const STARS = Array.from({ length: 90 }, () => ({ x: rand() * VIEW_W, y: rand() * 190, r: 0.5 + rand() * 1.4, a: 0.3 + rand() * 0.7 }));
 const GRAIN = Array.from({ length: 420 }, () => ({ x: rand() * VIEW_W, y: rand() * VIEW_H, a: rand() * 0.05 }));
 const RAIN = Array.from({ length: 110 }, () => ({ x: rand() * VIEW_W, y: rand() * VIEW_H, l: 8 + rand() * 14, s: 420 + rand() * 260 }));
+// Near rain: longer, slightly brighter streaks that fall IN FRONT of the
+// characters (drawWeather runs after the ghost and the cat).
+const FRONT_RAIN = Array.from({ length: 18 }, () => ({ x: rand() * VIEW_W, y: rand() * VIEW_H, l: 20 + rand() * 14, s: 500 + rand() * 300 }));
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
@@ -106,6 +109,137 @@ export function createRenderer(canvas) {
     ctx.restore();
     text(title, x, y + 17, 13, hot ? '#ffd9a0' : '#ffe9c4', 'center');
     if (sub) text(sub, x, y + 35, 10, '#c9b48a', 'center');
+  }
+
+  // ---- 2.5D grounding: contact shadows, wet-road reflections, foreground --
+  // Light source: the petromaks hangs at the cart (right, x ~768). Shadows
+  // fall LEFT, away from the lamp, soft-edged (radial gradient, never a hard
+  // black disc). Ghosts are pale/translucent, so a ghost's shadow is fainter
+  // than a solid object's (the cat's). Strength follows lampGlow — a dying
+  // lamp throws almost no shadow.
+  function softShadow(cx, cy, rx, ry, alpha, lean) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.translate(cx + lean, cy);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, `rgba(0,0,0,${alpha})`);
+    g.addColorStop(0.65, `rgba(0,0,0,${alpha * 0.5})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // Shadow strength for this frame: 1 with the lamp lit, ~0.45 when dim.
+  function shadowStrength(state) {
+    return 0.45 + 0.55 * lampGlow(state);
+  }
+
+  // Flipped-sprite reflection, cached per sprite+size: the sprite mirrored
+  // vertically and squashed (feet at the top of the reflection, head at the
+  // bottom), faded to transparent with depth. Drawn in slices with a gentle
+  // sine offset so the wet road ripples. Only ever drawn on the wet road —
+  // never over grass or the cart.
+  const reflectionCache = new Map();
+  function reflectionImage(img, w, h, squash) {
+    const key = `${img.src}|${w}|${h}|${squash}`;
+    let off = reflectionCache.get(key);
+    if (off) return off;
+    const H = Math.max(2, Math.round(h * squash));
+    off = document.createElement('canvas');
+    off.width = Math.max(2, Math.round(w));
+    off.height = H;
+    const o = off.getContext('2d');
+    o.save();
+    o.translate(0, H);
+    o.scale(1, -squash);
+    o.drawImage(img, 0, 0, w, h);
+    o.restore();
+    o.globalCompositeOperation = 'destination-in';
+    const fade = o.createLinearGradient(0, 0, 0, H);
+    fade.addColorStop(0, 'rgba(255,255,255,1)');
+    fade.addColorStop(0.55, 'rgba(255,255,255,0.45)');
+    fade.addColorStop(1, 'rgba(255,255,255,0)');
+    o.fillStyle = fade;
+    o.fillRect(0, 0, off.width, H);
+    reflectionCache.set(key, off);
+    return off;
+  }
+  function drawReflection(img, cx, groundY, w, h, alpha, squash, time) {
+    if (!img || alpha <= 0.01) return;
+    const off = reflectionImage(img, w, h, squash);
+    const slices = 12;
+    const sliceH = off.height / slices;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i < slices; i += 1) {
+      const depth = i / slices;
+      const dx = Math.sin(i * 0.9 + time * 1.6) * 1.6 * depth;
+      ctx.drawImage(off, 0, i * sliceH, off.width, sliceH, cx - off.width / 2 + dx, groundY + i * sliceH, off.width, sliceH);
+    }
+    ctx.restore();
+  }
+
+  // Foreground occlusion: the near run of the bamboo fence (left) and tufts
+  // of roadside grass, drawn AFTER the characters so the ghosts and the cat
+  // sit INSIDE the scene, not pasted on top of it. All procedural (no new
+  // asset files). Positions match the photo bg: the fence runs x 0–135 with
+  // rails at y ~390 and ~450; the grass grows at the road edge. Labels,
+  // dialogue and the inventory are drawn later, so no pill or text is ever
+  // covered by this layer.
+  function drawForeground(state) {
+    // Bamboo fence, near run: full-height slats from the fence top (y ~362)
+    // to the grass (y ~528), slightly thicker and warmer than the far run
+    // behind them — they are closer to the camera. In the cover shot they
+    // cross Mbak's lower body (she stands behind the fence corner); in the
+    // other shots they stand on empty roadside.
+    const slatX = [6, 32, 58, 84, 110];
+    for (const x of slatX) {
+      const g = ctx.createLinearGradient(0, 362, 0, 528);
+      g.addColorStop(0, '#6e5f3e');
+      g.addColorStop(1, '#453a26');
+      ctx.fillStyle = g;
+      rr(x, 362, 12, 166, 3); ctx.fill();
+      // Warm rim on the lamp side of each slat.
+      ctx.fillStyle = 'rgba(185,138,74,0.30)';
+      ctx.fillRect(x + 9, 366, 2, 158);
+    }
+    // Rails, aligned with the far fence's rails (y ~390 and ~450).
+    ctx.fillStyle = '#54452c';
+    ctx.fillRect(0, 390, 136, 7);
+    ctx.fillRect(0, 448, 136, 7);
+    ctx.fillStyle = 'rgba(185,138,74,0.18)';
+    ctx.fillRect(0, 390, 136, 2);
+    ctx.fillRect(0, 448, 136, 2);
+    // Grass tufts at the road edge, in front of the ghosts' feet.
+    drawGrassTuft(8, 558, 120, 11);
+    drawGrassTuft(330, 560, 140, 23);
+    drawGrassTuft(500, 558, 140, 37);
+  }
+
+  function drawGrassTuft(x0, baseY, w, seed) {
+    const r = mulberry(seed);
+    const greens = ['#0d1f14', '#122619', '#0a1810', '#1d3a24'];
+    for (let i = 0; i < 9; i += 1) {
+      const bx = x0 + r() * w;
+      const h = 22 + r() * 26;
+      const lean = -4 - r() * 9;
+      ctx.strokeStyle = greens[i % greens.length];
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, baseY);
+      ctx.quadraticCurveTo(bx + lean * 0.4, baseY - h * 0.6, bx + lean, baseY - h);
+      ctx.stroke();
+    }
+    // One warm-rimmed blade per tuft, catching the lamp.
+    const bx = x0 + w * 0.7;
+    ctx.strokeStyle = 'rgba(122,106,69,0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx, baseY);
+    ctx.quadraticCurveTo(bx - 3, baseY - 22, bx - 8, baseY - 40);
+    ctx.stroke();
   }
 
   function resize() {
@@ -425,8 +559,13 @@ export function createRenderer(canvas) {
       const dh = sprite.naturalHeight * scale;
       const dx = spot.x + (spot.w - dw) / 2;
       const dy = spot.y + spot.h - dh;
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
-      ctx.beginPath(); ctx.ellipse(spot.x + spot.w / 2, spot.y + spot.h - 4, spot.w / 2, 8, 0, 0, Math.PI * 2); ctx.fill();
+      // Solid object, so a firmer shadow than a ghost's — still soft-edged,
+      // falling left away from the lamp. Reflection only on the wet road
+      // (spots 0 and 2); on the counter or the stool there is no puddle.
+      softShadow(spot.x + spot.w / 2, spot.y + spot.h - 4, (spot.w / 2) * 1.1, 7, 0.35 * shadowStrength(state), -spot.w * 0.12);
+      if (state.catSpot === 0 || state.catSpot === 2) {
+        drawReflection(sprite, dx + dw / 2, spot.y + spot.h, dw, dh, 0.14, 0.35, state.time);
+      }
       ctx.drawImage(sprite, dx, dy, dw, dh);
       // The cat's shadow is not a cat's shadow — stage 3 of the inspection.
       if (state.catStage >= 3) {
@@ -442,8 +581,7 @@ export function createRenderer(canvas) {
   // Fallback when cat3d.png fails to load: the old painted cat, unchanged.
   function drawCatProcedural(state, spot) {
     const x = spot.x; const y = spot.y;
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.beginPath(); ctx.ellipse(x + spot.w / 2, y + spot.h - 4, spot.w / 2, 8, 0, 0, Math.PI * 2); ctx.fill();
+    softShadow(x + spot.w / 2, y + spot.h - 4, (spot.w / 2) * 1.1, 7, 0.35 * shadowStrength(state), -spot.w * 0.12);
     // Black cat, orange rim light from the lamp, glowing eyes.
     const glow = lampGlow(state);
     ctx.fillStyle = '#0d0d12';
@@ -508,9 +646,14 @@ export function createRenderer(canvas) {
       mg.addColorStop(1, 'rgba(190,210,245,0)');
       ctx.fillStyle = mg;
       ctx.fillRect(haloX - haloR, haloY - haloR, haloR * 2, haloR * 2);
-      // Soft ground shadow so the sprite sits on the road, not pasted on it.
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath(); ctx.ellipse(g.cx, g.groundY - 6, g.shadowRx, 9, 0, 0, Math.PI * 2); ctx.fill();
+      // Contact shadow first (lamp to the right, so it falls LEFT — faint,
+      // because the ghost is pale/translucent), then the wet-road reflection
+      // over its lower edge: the mirrored sprite, feet at the top, fading
+      // with depth. Reflection over shadow reads as light on wet asphalt.
+      softShadow(g.cx, g.groundY - 2, g.shadowRx * 1.35, 8, 0.24 * shadowStrength(state), -g.shadowRx * 0.45);
+      ctx.fillStyle = 'rgba(223,230,242,0.10)';
+      ctx.beginPath(); ctx.ellipse(g.cx, g.groundY + 2, g.shadowRx * 1.2, 7, 0, 0, Math.PI * 2); ctx.fill();
+      drawReflection(sprite, g.cx, g.groundY + 2, g.drawW, g.drawH, 0.20, 0.38, state.time);
       // Lamp-lit alpha: floor 0.55 so the sprite stays readable even when
       // the lamp is dim (the old procedural floor, 0.25+0.45*glow, nearly
       // vanished in the dark).
@@ -520,11 +663,6 @@ export function createRenderer(canvas) {
       ctx.shadowBlur = 18;
       ctx.drawImage(sprite, g.drawX, g.drawTop + bob, g.drawW, g.drawH);
       ctx.restore();
-      // Faint reflection in the puddle below the ghost.
-      ctx.globalAlpha = 0.10 + 0.08 * glow;
-      ctx.fillStyle = '#dfe6f2';
-      ctx.beginPath(); ctx.ellipse(g.cx, g.groundY + 2, 42 * g.drawH / 240, 10, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
       drawOrderSlipFor(state, g, bob);
       return;
     }
@@ -556,8 +694,9 @@ export function createRenderer(canvas) {
     mg.addColorStop(1, 'rgba(190,210,245,0)');
     ctx.fillStyle = mg;
     ctx.fillRect(haloX - haloR, haloY - haloR, haloR * 2, haloR * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.beginPath(); ctx.ellipse(g.cx, g.groundY - 6, g.shadowRx, 9, 0, 0, Math.PI * 2); ctx.fill();
+    // Soft contact shadow, falling left away from the lamp (procedural
+    // fallback keeps the old puddle ellipse — no sprite to flip).
+    softShadow(g.cx, g.groundY - 2, g.shadowRx * 1.35, 8, 0.24 * shadowStrength(state), -g.shadowRx * 0.45);
     // Draw the 200x240 procedural ghost scaled into the placement rect.
     ctx.save();
     ctx.translate(g.drawX, g.drawTop + bob);
@@ -649,6 +788,18 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.moveTo(r.x, y);
       ctx.lineTo(r.x - 3, y + r.l);
+      ctx.stroke();
+    }
+    // Near rain, in FRONT of the characters: longer, slightly brighter
+    // streaks. drawWeather already runs after the ghost and the cat, so both
+    // rain passes fall in front of them.
+    ctx.strokeStyle = 'rgba(190,210,255,0.20)';
+    ctx.lineWidth = 1.2;
+    for (const r of FRONT_RAIN) {
+      const y = (r.y + state.time * r.s) % VIEW_H;
+      ctx.beginPath();
+      ctx.moveTo(r.x, y);
+      ctx.lineTo(r.x - 4, y + r.l);
       ctx.stroke();
     }
     // Low mist over the road.
@@ -1099,6 +1250,7 @@ export function createRenderer(canvas) {
       if (state.customer) drawGhost(state, state.customer);
       drawImageOverlays(state);
       drawCat(state);
+      drawForeground(state);
       if (state.lamp === 'dead') drawDeadMask(state);
       drawWeather(state, true);
     } else {
@@ -1110,6 +1262,7 @@ export function createRenderer(canvas) {
       drawCart(state);
       drawVendor(state);
       drawCat(state);
+      drawForeground(state);
       drawWeather(state, false);
     }
     drawTopBar(state);

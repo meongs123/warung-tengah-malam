@@ -4,7 +4,7 @@
 import {
   CAT_SPOTS, CLOCK_END_MIN, CLOCK_FINAL_MIN, CLOCK_START_MIN,
   FUEL_DRAIN_DIM, FUEL_DRAIN_LIT, FUEL_FLICKER_BELOW, FUEL_FULL, FUEL_START,
-  HOTSPOTS, SECONDS_PER_MINUTE,
+  GHOST_SPOTS, HOTSPOTS, SECONDS_PER_MINUTE,
 } from './config.js';
 
 export const CUSTOMERS = [
@@ -65,7 +65,17 @@ export function createState() {
     rainSeed: 7,
     bell: false,
     highlight: null, // hotspot id the staged shot highlights (cover/puzzle/ending)
+    shot: null, // staged shot name ('cover'|'puzzle'|'dialogue'|'ending') or null in live play
+    ghost: null, // active ghost placement { cx, groundY, drawX, drawTop, drawW, drawH, bodyH, shadowRx } — single source of truth for the ghost rect (SCALE-MEASUREMENT.md §4); null = derive from GHOST_SPOTS[customer.id]
   };
+}
+
+// The draw rect of the active ghost: the staged placement when set, else the
+// customer's home spot. Null when no customer is active.
+export function ghostRect(state) {
+  if (state.ghost) return state.ghost;
+  if (state.customer && GHOST_SPOTS[state.customer.id]) return GHOST_SPOTS[state.customer.id];
+  return null;
 }
 
 export function clockText(state) {
@@ -159,6 +169,7 @@ export function tick(state, dt) {
 function arriveCustomer(state, index) {
   state.customerIndex = index;
   state.customer = CUSTOMERS[index];
+  state.ghost = { ...GHOST_SPOTS[CUSTOMERS[index].id] }; // home spot for this ghost
   state.bell = true;
   say(state, state.customer.name, state.customer.line, state.customer.id);
   flash(state, `PELANGGAN DATANG — ${state.customer.name.toUpperCase()}`);
@@ -181,9 +192,16 @@ export function endGame(state, kind) {
 function hotspotAt(state, x, y) {
   const order = ['customer', 'lamp', 'cat', 'fish', 'thermos', 'drawer', 'wajan', 'cart', 'road'];
   for (const id of order) {
+    if (id === 'customer') {
+      // Dynamic: the hotspot follows the active ghost's draw rect.
+      if (!state.customer) continue;
+      const g = ghostRect(state);
+      if (!g) continue;
+      if (x >= g.drawX && x <= g.drawX + g.drawW && y >= g.drawTop && y <= g.drawTop + g.drawH) return 'customer';
+      continue;
+    }
     const h = HOTSPOTS[id];
     if (!h) continue;
-    if (id === 'customer' && !state.customer) continue;
     if (id === 'fish' && (state.fishTaken || state.hasFish)) continue;
     if (id === 'cat') {
       const spot = CAT_SPOTS[state.catSpot];

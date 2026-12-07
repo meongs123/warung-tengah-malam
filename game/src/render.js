@@ -2,8 +2,8 @@
 // Sky, moon, rooftops, string lights, the cart, the petromaks glow, the vendor,
 // the black cat, the ghost customers, rain, mist, and every UI band carry
 // information. No game rules here; state.js owns those.
-import { CAT_SPOTS, HOTSPOTS, VIEW_H, VIEW_W } from './config.js';
-import { catSpotRect, clockText, lampGlow, objectiveText } from './state.js';
+import { CAT_SPOTS, GHOST_SPOTS, HOTSPOTS, ROAD_LABELS, SLIP_CENTERS, VIEW_H, VIEW_W } from './config.js';
+import { catSpotRect, clockText, ghostRect, lampGlow, objectiveText } from './state.js';
 import { FONT, FONT_UI } from './config.js';
 
 export const SCREEN_PLAY = 'play';
@@ -489,22 +489,28 @@ export function createRenderer(canvas) {
   }
 
   function drawGhost(state, cust) {
-    // Customer rect (300,360,200,240); sprites are 400x480 (5:6), exactly
-    // the rect's aspect, drawn 200x240. Sprite first, procedural fallback
-    // when the image failed to load.
+    // Ghost placement comes from state.ghost (per-shot preset in shots.js,
+    // home spot in live play) — SCALE-MEASUREMENT.md §4. Never a global rect.
+    // Sprites are 400x480 (5:6); the draw rects are sized so the visible body
+    // (head to feet) matches the perspective scale at the ghost's ground-y.
+    const g = state.ghost || GHOST_SPOTS[cust.id]
+      || { cx: 400, groundY: 600, drawX: 300, drawTop: 360, drawW: 200, drawH: 240, bodyH: 215, shadowRx: 72 };
     const sprite = asset(cust.id);
     const bob = Math.sin(state.time * 1.2) * 5;
     if (sprite) {
       const glow = lampGlow(state);
-      // Cold mist halo behind the sprite.
-      const mg = ctx.createRadialGradient(405, 480, 10, 405, 480, 170);
+      // Cold mist halo behind the sprite, centred on the body.
+      const haloX = g.cx;
+      const haloY = g.drawTop + 0.5 * g.bodyH;
+      const haloR = 170 * g.drawH / 240;
+      const mg = ctx.createRadialGradient(haloX, haloY, 10, haloX, haloY, haloR);
       mg.addColorStop(0, `rgba(190,210,245,${0.16 + 0.14 * glow})`);
       mg.addColorStop(1, 'rgba(190,210,245,0)');
       ctx.fillStyle = mg;
-      ctx.fillRect(230, 300, 350, 380);
+      ctx.fillRect(haloX - haloR, haloY - haloR, haloR * 2, haloR * 2);
       // Soft ground shadow so the sprite sits on the road, not pasted on it.
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath(); ctx.ellipse(400, 594, 72, 9, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(g.cx, g.groundY - 6, g.shadowRx, 9, 0, 0, Math.PI * 2); ctx.fill();
       // Lamp-lit alpha: floor 0.55 so the sprite stays readable even when
       // the lamp is dim (the old procedural floor, 0.25+0.45*glow, nearly
       // vanished in the dark).
@@ -512,32 +518,51 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 0.55 + 0.45 * glow;
       ctx.shadowColor = 'rgba(190,210,245,0.5)';
       ctx.shadowBlur = 18;
-      ctx.drawImage(sprite, 300, 360 + bob, 200, 240);
+      ctx.drawImage(sprite, g.drawX, g.drawTop + bob, g.drawW, g.drawH);
       ctx.restore();
       // Faint reflection in the puddle below the ghost.
       ctx.globalAlpha = 0.10 + 0.08 * glow;
       ctx.fillStyle = '#dfe6f2';
-      ctx.beginPath(); ctx.ellipse(405, 588, 42, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(g.cx, g.groundY + 2, 42 * g.drawH / 240, 10, 0, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
-      drawOrderSlip(350, 360, bob);
+      drawOrderSlipFor(state, g, bob);
       return;
     }
-    drawGhostProcedural(state, cust);
+    drawGhostProcedural(state, cust, g);
   }
 
-  // Fallback when a ghost sprite fails to load: the old painted ghost.
-  function drawGhostProcedural(state, cust) {
-    // R3: the ghost stands on the dark road, inside the new customer rect
-    // (300,360,200,240) — head ~y 390, shroud down to ~y 570.
-    const x = 350; const y = 360;
+  // Order-slip centre: the staged table per shot, else just right of the ghost.
+  function slipCenter(state, g) {
+    const staged = state.shot && SLIP_CENTERS[state.shot];
+    if (staged) return staged;
+    return { x: g.drawX + g.drawW + 49, y: g.drawTop + 120 };
+  }
+  function drawOrderSlipFor(state, g, bob) {
+    const c = slipCenter(state, g);
+    drawOrderSlip(c.x - 130, c.y - 120, bob);
+  }
+
+  // Fallback when a ghost sprite fails to load: the old painted ghost,
+  // scaled into the same placement rect as the sprite path.
+  function drawGhostProcedural(state, cust, g) {
     const bob = Math.sin(state.time * 1.2) * 5;
     const glow = lampGlow(state);
-    // Cold mist halo behind the ghost, softened.
-    const mg = ctx.createRadialGradient(x + 55, y + 120, 10, x + 55, y + 120, 170);
+    // Cold mist halo behind the ghost, centred on the body.
+    const haloX = g.cx;
+    const haloY = g.drawTop + 0.5 * g.bodyH;
+    const haloR = 170 * g.drawH / 240;
+    const mg = ctx.createRadialGradient(haloX, haloY, 10, haloX, haloY, haloR);
     mg.addColorStop(0, `rgba(190,210,245,${0.16 + 0.14 * glow})`);
     mg.addColorStop(1, 'rgba(190,210,245,0)');
     ctx.fillStyle = mg;
-    ctx.fillRect(x - 120, y - 60, 350, 380);
+    ctx.fillRect(haloX - haloR, haloY - haloR, haloR * 2, haloR * 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath(); ctx.ellipse(g.cx, g.groundY - 6, g.shadowRx, 9, 0, 0, Math.PI * 2); ctx.fill();
+    // Draw the 200x240 procedural ghost scaled into the placement rect.
+    ctx.save();
+    ctx.translate(g.drawX, g.drawTop + bob);
+    ctx.scale(g.drawW / 200, g.drawH / 240);
+    const x = 0; const y = 0;
     // Ghosts are only fully visible in lamplight — softer than before.
     ctx.globalAlpha = 0.25 + 0.45 * glow;
     ctx.shadowColor = 'rgba(190,210,245,0.55)';
@@ -602,13 +627,14 @@ export function createRenderer(canvas) {
     ctx.fillStyle = '#dfe6f2';
     ctx.beginPath(); ctx.ellipse(x + 16, y + 150 + bob, 10, 34, 0.25, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(x + 94, y + 150 + bob, 10, 34, -0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
     ctx.globalAlpha = 1;
     // Faint reflection in the puddle below the ghost.
     ctx.globalAlpha = 0.10 + 0.08 * glow;
     ctx.fillStyle = '#dfe6f2';
-    ctx.beginPath(); ctx.ellipse(x + 55, y + 228, 42, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(g.cx, g.groundY + 2, 42 * g.drawH / 240, 10, 0, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
-    drawOrderSlip(x, y, bob);
+    drawOrderSlipFor(state, g, bob);
   }
 
   // ---- weather + texture ---------------------------------------------------------
@@ -670,9 +696,14 @@ export function createRenderer(canvas) {
 
   function drawLabels(state) {
     const hot = state.highlight || state.hover;
-    // Highlight ring first, so it never crosses the label pills.
-    if (hot && HOTSPOTS[hot]) {
-      const h = hot === 'cat' ? catSpotRect(state) : HOTSPOTS[hot];
+    // Highlight ring first, so it never crosses the label pills. The
+    // customer ring follows the active ghost's draw rect, not the old
+    // static HOTSPOTS.customer rect.
+    const hotRaw = hot === 'cat' ? catSpotRect(state) : hot === 'customer' ? ghostRect(state) : (hot && HOTSPOTS[hot]);
+    if (hot && hotRaw) {
+      const h = hot === 'customer'
+        ? { x: hotRaw.drawX, y: hotRaw.drawTop, w: hotRaw.drawW, h: hotRaw.drawH }
+        : hotRaw;
       const pulse = 3 + Math.sin(state.time * 4) * 1.5;
       ctx.strokeStyle = '#ffb347';
       ctx.lineWidth = pulse;
@@ -691,7 +722,10 @@ export function createRenderer(canvas) {
     // the cat label rides higher there.
     const catLabelY = state.catSpot === 1 ? spot.y - 95 : spot.y - 52;
     labelTag(spot.x + spot.w / 2, catLabelY, 'KUCING HITAM', 'penjaga warung', hot === 'cat');
-    labelTag(300, 360, 'JALAN GELAP', 'pelanggan datang dari sini', hot === 'road');
+    // JALAN GELAP rides per shot so it never sits under the ghost
+    // (SCALE-MEASUREMENT.md §4.1): cover (600,360), puzzle (180,400).
+    const roadLabel = (state.shot && ROAD_LABELS[state.shot]) || { x: 300, y: 360 };
+    labelTag(roadLabel.x, roadLabel.y, 'JALAN GELAP', 'pelanggan datang dari sini', hot === 'road');
     // Above the fish, one row higher than the drawer label: the two pills
     // are too wide to share the y 548 row (fish pill ends ~941, drawer pill
     // starts ~894). y 500 clears the drawer label, the dialog, and cat spot 0.
@@ -702,8 +736,14 @@ export function createRenderer(canvas) {
     if (state.notaFound) labelTag(990, 548, 'NOTA: PESANAN SASTRO', 'nasi goreng spesial', hot === 'drawer');
     else labelTag(990, 548, 'LACI GEROBAK', 'macet — buka pakai obeng', hot === 'drawer');
     const cust = state.customer;
-    // Pill top 312 puts the pill centre ~334, clear of the road label below.
-    if (cust) labelTag(400, 312, cust.name.toUpperCase(), cust.order, hot === 'customer');
+    // Customer pill rides above the ghost's head (draw_top − 48); ending
+    // shifts left to x 560 so it never collides with the PETROMAKS label.
+    if (cust) {
+      const g = ghostRect(state);
+      const lx = state.shot === 'ending' ? 560 : (g ? g.cx : 400);
+      const ly = g ? g.drawTop - 48 : 312;
+      labelTag(lx, ly, cust.name.toUpperCase(), cust.order, hot === 'customer');
+    }
     // Dish-ready pill + cooking bar sit on the cart body left of the drawer —
     // near the wok, clear of the cat spots and the dialog.
     if (state.dishReady) {
@@ -873,16 +913,33 @@ export function createRenderer(canvas) {
         // gradient breaking from the left sky — no roof band.
         ctx.drawImage(father, 0, 0, VIEW_W, VIEW_H);
         const tint = ctx.createLinearGradient(0, 0, VIEW_W, 0);
-        tint.addColorStop(0, 'rgba(255,170,90,0.30)');
-        tint.addColorStop(0.55, 'rgba(255,150,70,0.13)');
-        tint.addColorStop(1, 'rgba(255,140,60,0.05)');
+        tint.addColorStop(0, 'rgba(255,170,90,0.45)');
+        tint.addColorStop(0.55, 'rgba(255,150,70,0.18)');
+        tint.addColorStop(1, 'rgba(255,140,60,0.08)');
         ctx.fillStyle = tint;
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
         const sky = ctx.createLinearGradient(0, 0, 560, 320);
-        sky.addColorStop(0, 'rgba(255,190,110,0.34)');
+        sky.addColorStop(0, 'rgba(255,190,110,0.45)');
         sky.addColorStop(1, 'rgba(255,190,110,0)');
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, VIEW_W, 320);
+        // Dawn horizon band (y ~280–380): a warm glow breaking over the
+        // horizon so the sunrise reads clearly over the photo's black
+        // background. Side-weighted — strong at the frame edges, faint
+        // across the centre so it never washes out Bapak's face.
+        const band = ctx.createLinearGradient(0, 280, 0, 380);
+        band.addColorStop(0, 'rgba(255,150,60,0)');
+        band.addColorStop(0.5, 'rgba(255,150,60,0.55)');
+        band.addColorStop(1, 'rgba(255,120,50,0)');
+        ctx.fillStyle = band;
+        ctx.fillRect(0, 280, 380, 100);
+        ctx.fillRect(900, 280, 380, 100);
+        const bandMid = ctx.createLinearGradient(0, 280, 0, 380);
+        bandMid.addColorStop(0, 'rgba(255,150,60,0)');
+        bandMid.addColorStop(0.5, 'rgba(255,150,60,0.14)');
+        bandMid.addColorStop(1, 'rgba(255,120,50,0)');
+        ctx.fillStyle = bandMid;
+        ctx.fillRect(380, 280, 520, 100);
         // Scrims keep the ending text readable over the photo.
         const top = ctx.createLinearGradient(0, 0, 0, 280);
         top.addColorStop(0, 'rgba(5,7,18,0.62)');
@@ -900,7 +957,7 @@ export function createRenderer(canvas) {
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
         const dg = ctx.createLinearGradient(0, 0, 0, 320);
         dg.addColorStop(0, 'rgba(255,140,60,0)');
-        dg.addColorStop(1, 'rgba(255,140,60,0.30)');
+        dg.addColorStop(1, 'rgba(255,140,60,0.45)');
         ctx.fillStyle = dg;
         ctx.fillRect(0, 0, VIEW_W, 320);
       }

@@ -54,14 +54,14 @@ The twist: your father used to stay open until midnight to serve people who had 
 
 All 1280×720 JPEG, ≤256 KiB, real renders from staged runs (`?shot=N`, frozen with `window.__shotReady`):
 
-- `screenshots/1-cover.jpg` (164,712 B, sha `806c2686…`) — the warung at night, petromaks lit, cat on the counter.
-- `screenshots/2-puzzle.jpg` (161,711 B, sha `7d507d2d…`) — Pak Kafan at the cart, "NOTA TUA DITEMUKAN", fuel 68%.
-- `screenshots/3-dialogue.jpg` (163,616 B, sha `123bf0d1…`) — Mbak Berpayung ordering, "Mas, jangan terlalu lama ya. Saya sudah ditunggu.", cat under the cart, fuel 74%.
-- `screenshots/4-ending.jpg` (157,537 B, sha `b827cd22…`) — the true-ending payoff, 00:00, "PESANAN TERAKHIR SELESAI — ENDING SEJATI", fuel 61%.
+- `screenshots/1-cover.jpg` (153,133 B, sha `4d7534bc…`) — the warung at night, petromaks lit, cat on the counter, Mbak Berpayung at the bamboo fence.
+- `screenshots/2-puzzle.jpg` (156,469 B, sha `3f2df635…`) — Pak Kafan at the cart, "NOTA TUA DITEMUKAN", fuel 68%.
+- `screenshots/3-dialogue.jpg` (157,663 B, sha `a7f58692…`) — Mbak Berpayung ordering, "Mas, jangan terlalu lama ya. Saya sudah ditunggu.", cat under the cart, fuel 74%.
+- `screenshots/4-ending.jpg` (78,931 B, sha `071c900a…`) — the true-ending payoff: Bapak full-bleed with the dawn breaking, "ENDING — PESANAN TERAKHIR SELESAI", 00:00, fuel 61%.
 
 ## Tests and determinism
 
-- Tests: **21 passed / 0 failed** (`tests/test-warung.mjs`, run at fix round 1).
+- Tests: **21 passed / 0 failed** (`tests/test-warung.mjs`, run at the R3 scale fix; serve clicks follow the new ghost rects).
 - Dossier: `out/dossier.json` (558,385 B, sha `1f095a80…`), two runs byte-identical.
 - Audio is procedural WebAudio (crickets, flame, wok, bell) — no sound files. Mute with the speaker button.
 

@@ -20,6 +20,37 @@ export const FUEL_WARN_BELOW = 25;
 
 // Hotspot rectangles in logical 1280x720 space. Labels are drawn on the scene.
 // R3: remapped to the image-based bg (bg_warung.png 1376x768, ~0.93 scale).
+// Ghost home spots — perspective-correct scale per SCALE-MEASUREMENT.md §4
+// (S_REF = 229 px/m at y=600, horizon y=340). draw rects are the single source
+// of truth: state.ghost, the customer hotspot, labels, slip, shadow, halo and
+// reflection all derive from these. HOTSPOTS.customer below is only the
+// fallback rect for when no ghost is placed; hotspotAt prefers state.ghost.
+// bodyH = visible body height (head to feet) inside the draw rect.
+export const GHOST_SPOTS = {
+  mbak: { cx: 170, groundY: 505, drawX: 47, drawTop: 227, drawW: 245, drawH: 294, bodyH: 224, shadowRx: 60 },
+  kafan: { cx: 430, groundY: 540, drawX: 295, drawTop: 232, drawW: 270, drawH: 324, bodyH: 291, shadowRx: 65 },
+  sastro: { cx: 670, groundY: 545, drawX: 531, drawTop: 230, drawW: 277, drawH: 333, bodyH: 298, shadowRx: 80 },
+};
+// Dialogue staging variant (staging-only): Mbak steps closer to the cart.
+// The live game always uses the home spot above.
+export const GHOST_SPOT_DIALOGUE = { cx: 560, groundY: 530, drawX: 419, drawTop: 210, drawW: 282, drawH: 339, bodyH: 258, shadowRx: 65 };
+
+// Order-slip centres per staged shot (SCALE-MEASUREMENT.md §4.1).
+export const SLIP_CENTERS = {
+  cover: { x: 300, y: 350 },
+  puzzle: { x: 545, y: 357 },
+  dialogue: { x: 445, y: 335 },
+  ending: { x: 490, y: 350 },
+};
+
+// JALAN GELAP label per staged shot (SCALE-MEASUREMENT.md §4.1).
+export const ROAD_LABELS = {
+  cover: { x: 600, y: 360 },
+  puzzle: { x: 180, y: 400 },
+  dialogue: { x: 300, y: 360 },
+  ending: { x: 300, y: 360 },
+};
+
 export const HOTSPOTS = {
   lamp: { x: 726, y: 197, w: 84, h: 131, label: 'PETROMAKS', hint: 'Lihat / Perbaiki' },
   cart: { x: 744, y: 122, w: 475, h: 497, label: 'GEROBAK NASI GORENG', hint: 'Masak / Laci' },
@@ -29,7 +60,7 @@ export const HOTSPOTS = {
   fish: { x: 837, y: 600, w: 56, h: 37, label: 'SISA IKAN', hint: 'Ambil' },
   thermos: { x: 1120, y: 520, w: 40, h: 45, label: 'TERMOS KOPI', hint: 'Seduh kopi' },
   drawer: { x: 935, y: 430, w: 110, h: 105, label: 'LACI GEROBAK', hint: 'Buka pakai obeng' },
-  customer: { x: 300, y: 360, w: 200, h: 240, label: 'PELANGGAN', hint: 'Layani / Bicara' },
+  customer: { x: 300, y: 360, w: 200, h: 240, label: 'PELANGGAN', hint: 'Layani / Bicara' }, // fallback only — hotspotAt uses state.ghost (GHOST_SPOTS) when a customer is active
 };
 
 // Cat perches: the cat moves every time the lamp flickers.

@@ -16,7 +16,10 @@ export const SCREEN_ENDING = 'ending';
 // any page that imports the game.
 const ASSET_DEFS = [
   ['bg', '../assets/bg_nocat.jpg'],
-  ['cat', '../assets/cat.png'],
+  ['cat', '../assets/cat3d.png'],
+  ['mbak', '../assets/mbak.png'],
+  ['kafan', '../assets/kafan.png'],
+  ['sastro', '../assets/sastro.png'],
   ['father', '../assets/father.jpg'],
   ['fatherChip', '../assets/father_chip.png'],
   ['fish', '../assets/fish.png'],
@@ -436,7 +439,7 @@ export function createRenderer(canvas) {
     drawCatProcedural(state, spot);
   }
 
-  // Fallback when cat.png fails to load: the old painted cat, unchanged.
+  // Fallback when cat3d.png fails to load: the old painted cat, unchanged.
   function drawCatProcedural(state, spot) {
     const x = spot.x; const y = spot.y;
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
@@ -474,7 +477,56 @@ export function createRenderer(canvas) {
     }
   }
 
+  // Order slip floating beside the ghost (shared by sprite + procedural).
+  function drawOrderSlip(x, y, bob) {
+    ctx.fillStyle = '#f2ead0';
+    ctx.save(); ctx.translate(x + 130, y + 120 + bob); ctx.rotate(0.06);
+    ctx.fillRect(-34, -22, 68, 44);
+    ctx.fillStyle = '#5a4a2a';
+    ctx.fillRect(-26, -14, 52, 2); ctx.fillRect(-26, -6, 52, 2); ctx.fillRect(-26, 2, 36, 2);
+    ctx.restore();
+    text('PESANAN', x + 130, y + 88 + bob, 11, '#ffd9a0', 'center');
+  }
+
   function drawGhost(state, cust) {
+    // Customer rect (300,360,200,240); sprites are 400x480 (5:6), exactly
+    // the rect's aspect, drawn 200x240. Sprite first, procedural fallback
+    // when the image failed to load.
+    const sprite = asset(cust.id);
+    const bob = Math.sin(state.time * 1.2) * 5;
+    if (sprite) {
+      const glow = lampGlow(state);
+      // Cold mist halo behind the sprite.
+      const mg = ctx.createRadialGradient(405, 480, 10, 405, 480, 170);
+      mg.addColorStop(0, `rgba(190,210,245,${0.16 + 0.14 * glow})`);
+      mg.addColorStop(1, 'rgba(190,210,245,0)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(230, 300, 350, 380);
+      // Soft ground shadow so the sprite sits on the road, not pasted on it.
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath(); ctx.ellipse(400, 594, 72, 9, 0, 0, Math.PI * 2); ctx.fill();
+      // Lamp-lit alpha: floor 0.55 so the sprite stays readable even when
+      // the lamp is dim (the old procedural floor, 0.25+0.45*glow, nearly
+      // vanished in the dark).
+      ctx.save();
+      ctx.globalAlpha = 0.55 + 0.45 * glow;
+      ctx.shadowColor = 'rgba(190,210,245,0.5)';
+      ctx.shadowBlur = 18;
+      ctx.drawImage(sprite, 300, 360 + bob, 200, 240);
+      ctx.restore();
+      // Faint reflection in the puddle below the ghost.
+      ctx.globalAlpha = 0.10 + 0.08 * glow;
+      ctx.fillStyle = '#dfe6f2';
+      ctx.beginPath(); ctx.ellipse(405, 588, 42, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      drawOrderSlip(350, 360, bob);
+      return;
+    }
+    drawGhostProcedural(state, cust);
+  }
+
+  // Fallback when a ghost sprite fails to load: the old painted ghost.
+  function drawGhostProcedural(state, cust) {
     // R3: the ghost stands on the dark road, inside the new customer rect
     // (300,360,200,240) — head ~y 390, shroud down to ~y 570.
     const x = 350; const y = 360;
@@ -556,14 +608,7 @@ export function createRenderer(canvas) {
     ctx.fillStyle = '#dfe6f2';
     ctx.beginPath(); ctx.ellipse(x + 55, y + 228, 42, 10, 0, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
-    // Order slip floating beside the ghost.
-    ctx.fillStyle = '#f2ead0';
-    ctx.save(); ctx.translate(x + 130, y + 120 + bob); ctx.rotate(0.06);
-    ctx.fillRect(-34, -22, 68, 44);
-    ctx.fillStyle = '#5a4a2a';
-    ctx.fillRect(-26, -14, 52, 2); ctx.fillRect(-26, -6, 52, 2); ctx.fillRect(-26, 2, 36, 2);
-    ctx.restore();
-    text('PESANAN', x + 130, y + 88 + bob, 11, '#ffd9a0', 'center');
+    drawOrderSlip(x, y, bob);
   }
 
   // ---- weather + texture ---------------------------------------------------------

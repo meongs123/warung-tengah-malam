@@ -7,7 +7,7 @@
 // then click a hotspot to use the item. Right-click or P toggles inspect mode.
 // 1/2 select items, Space advances dialogue.
 import { createState, tick, clickAt, hoverAt, selectItem, chooseEnding, advanceDialog } from './state.js';
-import { createRenderer, SCREEN_PLAY, SCREEN_ENDING } from './render.js';
+import { createRenderer, preloadAssets, assetStatus, SCREEN_PLAY, SCREEN_ENDING } from './render.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
@@ -80,7 +80,7 @@ function runGame() {
 
   // Opening: Bapak's three messages, then the lamp starts dying.
   state.dialogQueue.push(
-    { speaker: 'Pesan Bapak', text: 'Jangan biarkan petromaks mati. Layani pelanggan seperti biasa. Tutup warung sebelum jam 12 malam.', portrait: 'kamu' },
+    { speaker: 'Pesan Bapak', text: 'Jangan biarkan petromaks mati. Layani pelanggan seperti biasa. Tutup warung sebelum jam 12 malam.', portrait: 'bapak' },
     { speaker: 'Kamu', text: 'Malam pertamaku menjaga warung sendirian. Petromaksnya berkedip — pompanya longgar. Obeng dulu, baru korek.', portrait: 'kamu' },
   );
   state.dialog = state.dialogQueue.shift();
@@ -99,5 +99,12 @@ function runGame() {
   requestAnimationFrame(frame);
 }
 
-if (shot) runShot(shot);
-else runGame();
+// R3: wait for the image preload before the first paint — both ?shot and the
+// normal game. A failed image resolves too (fallback paint), so this never
+// hangs on a missing asset.
+preloadAssets().then(() => {
+  window.__assetsReady = true;
+  window.__assetStatus = assetStatus();
+  if (shot) runShot(shot);
+  else runGame();
+});

@@ -9,6 +9,44 @@ import { FONT, FONT_UI } from './config.js';
 export const SCREEN_PLAY = 'play';
 export const SCREEN_ENDING = 'ending';
 
+// ---- image assets (R3: image-based render) ---------------------------------
+// Preloaded before the first frame (main.js gates on preloadAssets). Any image
+// that fails to load falls back to the procedural painter for that element —
+// never a black screen. URLs resolve against this module, so they work from
+// any page that imports the game.
+const ASSET_DEFS = [
+  ['bg', '../assets/bg_nocat.jpg'],
+  ['cat', '../assets/cat.png'],
+  ['father', '../assets/father.jpg'],
+  ['fatherChip', '../assets/father_chip.png'],
+  ['fish', '../assets/fish.png'],
+  ['thermos', '../assets/thermos.png'],
+];
+const images = {};
+let preloadPromise = null;
+
+export function preloadAssets() {
+  if (preloadPromise) return preloadPromise;
+  preloadPromise = Promise.all(ASSET_DEFS.map(([key, rel]) => new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => { images[key] = { img, ok: true }; resolve(); };
+    img.onerror = () => { images[key] = { img, ok: false }; resolve(); };
+    img.src = new URL(rel, import.meta.url).href;
+  }))).then(() => assetStatus());
+  return preloadPromise;
+}
+
+export function assetStatus() {
+  const out = {};
+  for (const [key] of ASSET_DEFS) out[key] = !!(images[key] && images[key].ok);
+  return out;
+}
+
+function asset(key) {
+  const entry = images[key];
+  return entry && entry.ok ? entry.img : null;
+}
+
 // Deterministic speckles so the painted texture is the same every frame.
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -376,6 +414,30 @@ export function createRenderer(canvas) {
 
   function drawCat(state) {
     const spot = catSpotRect(state);
+    const sprite = asset('cat');
+    if (sprite) {
+      // Fit the sprite inside its perch rect, anchored at the bottom.
+      const scale = Math.min(spot.w / sprite.naturalWidth, spot.h / sprite.naturalHeight);
+      const dw = sprite.naturalWidth * scale;
+      const dh = sprite.naturalHeight * scale;
+      const dx = spot.x + (spot.w - dw) / 2;
+      const dy = spot.y + spot.h - dh;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath(); ctx.ellipse(spot.x + spot.w / 2, spot.y + spot.h - 4, spot.w / 2, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.drawImage(sprite, dx, dy, dw, dh);
+      // The cat's shadow is not a cat's shadow — stage 3 of the inspection.
+      if (state.catStage >= 3) {
+        ctx.fillStyle = 'rgba(0,0,0,0.55)';
+        ctx.beginPath(); ctx.ellipse(dx + dw / 2, dy + dh * 0.72, dw * 0.2, dh * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(dx + dw / 2, dy + dh * 0.3, dw * 0.1, 0, Math.PI * 2); ctx.fill();
+      }
+      return;
+    }
+    drawCatProcedural(state, spot);
+  }
+
+  // Fallback when cat.png fails to load: the old painted cat, unchanged.
+  function drawCatProcedural(state, spot) {
     const x = spot.x; const y = spot.y;
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
     ctx.beginPath(); ctx.ellipse(x + spot.w / 2, y + spot.h - 4, spot.w / 2, 8, 0, 0, Math.PI * 2); ctx.fill();
@@ -413,11 +475,21 @@ export function createRenderer(canvas) {
   }
 
   function drawGhost(state, cust) {
-    const x = 150; const y = 330;
+    // R3: the ghost stands on the dark road, inside the new customer rect
+    // (300,360,200,240) — head ~y 390, shroud down to ~y 570.
+    const x = 350; const y = 360;
     const bob = Math.sin(state.time * 1.2) * 5;
     const glow = lampGlow(state);
-    // Ghosts are only fully visible in lamplight.
-    ctx.globalAlpha = 0.35 + 0.6 * glow;
+    // Cold mist halo behind the ghost, softened.
+    const mg = ctx.createRadialGradient(x + 55, y + 120, 10, x + 55, y + 120, 170);
+    mg.addColorStop(0, `rgba(190,210,245,${0.16 + 0.14 * glow})`);
+    mg.addColorStop(1, 'rgba(190,210,245,0)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(x - 120, y - 60, 350, 380);
+    // Ghosts are only fully visible in lamplight — softer than before.
+    ctx.globalAlpha = 0.25 + 0.45 * glow;
+    ctx.shadowColor = 'rgba(190,210,245,0.55)';
+    ctx.shadowBlur = 24;
     ctx.fillStyle = '#dfe6f2';
     // Shroud body.
     ctx.beginPath();
@@ -427,6 +499,7 @@ export function createRenderer(canvas) {
     ctx.quadraticCurveTo(x + 70, y + 196, x + 55, y + 210);
     ctx.quadraticCurveTo(x + 40, y + 196, x + 20, y + 210);
     ctx.fill();
+    ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(180,200,235,0.5)';
     ctx.beginPath(); ctx.ellipse(x + 55, y + 150, 34, 46, 0, 0, Math.PI * 2); ctx.fill();
     // Head.
@@ -478,6 +551,11 @@ export function createRenderer(canvas) {
     ctx.beginPath(); ctx.ellipse(x + 16, y + 150 + bob, 10, 34, 0.25, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(x + 94, y + 150 + bob, 10, 34, -0.25, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
+    // Faint reflection in the puddle below the ghost.
+    ctx.globalAlpha = 0.10 + 0.08 * glow;
+    ctx.fillStyle = '#dfe6f2';
+    ctx.beginPath(); ctx.ellipse(x + 55, y + 228, 42, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
     // Order slip floating beside the ghost.
     ctx.fillStyle = '#f2ead0';
     ctx.save(); ctx.translate(x + 130, y + 120 + bob); ctx.rotate(0.06);
@@ -489,10 +567,13 @@ export function createRenderer(canvas) {
   }
 
   // ---- weather + texture ---------------------------------------------------------
-  function drawWeather(state) {
-    ctx.strokeStyle = 'rgba(180,200,255,0.28)';
+  function drawWeather(state, light) {
+    // The bg already carries rain: in image mode draw far fewer, fainter
+    // streaks; the full fall stays for the procedural fallback.
+    const streaks = light ? RAIN.slice(0, 42) : RAIN;
+    ctx.strokeStyle = light ? 'rgba(180,200,255,0.15)' : 'rgba(180,200,255,0.28)';
     ctx.lineWidth = 1;
-    for (const r of RAIN) {
+    for (const r of streaks) {
       const y = (r.y + state.time * r.s) % VIEW_H;
       ctx.beginPath();
       ctx.moveTo(r.x, y);
@@ -555,88 +636,119 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    // R3 label positions, matched to the image bg (logical 1280x720).
     const lamp = HOTSPOTS.lamp;
     labelTag(lamp.x + lamp.w / 2, lamp.y - 40, 'PETROMAKS', state.lamp === 'lit' ? 'menyala · minyak ' + Math.round(state.fuel) + '%' : 'redup — pompa longgar', hot === 'lamp');
     const cart = HOTSPOTS.cart;
-    labelTag(cart.x + 150, cart.y - 40, 'GEROBAK NASI GORENG', 'wajan · laci · menu kapur', hot === 'cart' || hot === 'wajan');
+    labelTag(cart.x + cart.w / 2, cart.y - 40, 'GEROBAK NASI GORENG', 'wajan · laci · menu kapur', hot === 'cart' || hot === 'wajan');
     const spot = catSpotRect(state);
-    labelTag(spot.x + spot.w / 2, spot.y - 52, 'KUCING HITAM', 'penjaga warung', hot === 'cat');
-    labelTag(170, 170, 'JALAN GELAP', 'pelanggan datang dari sini', hot === 'road');
-    if (!state.fishTaken) labelTag(245, 500, 'SISA IKAN', 'ambil untuk kucing', hot === 'fish');
-    labelTag(1065, 392, 'TERMOS KOPI', 'kopi tubruk Bapak', hot === 'thermos');
-    if (state.notaFound) labelTag(755, 512, 'NOTA: PESANAN SASTRO', 'nasi goreng spesial', hot === 'drawer');
-    else labelTag(755, 512, 'LACI GEROBAK', 'macet — buka pakai obeng', hot === 'drawer');
+    // Spot 1 (on the small stool) would collide with the thermos label, so
+    // the cat label rides higher there.
+    const catLabelY = state.catSpot === 1 ? spot.y - 95 : spot.y - 52;
+    labelTag(spot.x + spot.w / 2, catLabelY, 'KUCING HITAM', 'penjaga warung', hot === 'cat');
+    labelTag(300, 360, 'JALAN GELAP', 'pelanggan datang dari sini', hot === 'road');
+    // Above the fish, one row higher than the drawer label: the two pills
+    // are too wide to share the y 548 row (fish pill ends ~941, drawer pill
+    // starts ~894). y 500 clears the drawer label, the dialog, and cat spot 0.
+    if (!state.fishTaken) labelTag(875, 500, 'SISA IKAN', 'ambil untuk kucing', hot === 'fish');
+    labelTag(1140, 500, 'TERMOS KOPI', 'kopi tubruk Bapak', hot === 'thermos');
+    if (state.notaFound) labelTag(990, 548, 'NOTA: PESANAN SASTRO', 'nasi goreng spesial', hot === 'drawer');
+    else labelTag(990, 548, 'LACI GEROBAK', 'macet — buka pakai obeng', hot === 'drawer');
     const cust = state.customer;
-    if (cust) labelTag(205, 268, cust.name.toUpperCase(), cust.order, hot === 'customer');
+    // Pill top 312 puts the pill centre ~334, clear of the road label below.
+    if (cust) labelTag(400, 312, cust.name.toUpperCase(), cust.order, hot === 'customer');
+    // Dish-ready pill + cooking bar sit on the cart body left of the drawer —
+    // near the wok, clear of the cat spots and the dialog.
     if (state.dishReady) {
-      pill(560, 300, 190, 30, 'rgba(20,40,20,0.92)', '#7ac74f');
-      text(`✓ ${state.dishReady.toUpperCase()} SIAP`, 655, 320, 13, '#c9f2a8', 'center');
+      pill(805, 440, 190, 30, 'rgba(20,40,20,0.92)', '#7ac74f');
+      text(`✓ ${state.dishReady.toUpperCase()} SIAP`, 900, 460, 13, '#c9f2a8', 'center');
     }
     if (state.cooking) {
       const c = state.cooking;
       const frac = 1 - c.left / c.total;
       ctx.fillStyle = 'rgba(8,10,24,0.85)';
-      rr(520, 300, 240, 30, 8); ctx.fill();
+      rr(805, 440, 240, 30, 8); ctx.fill();
       ctx.fillStyle = '#ff8c2e';
-      rr(528, 308, 224 * frac, 14, 6); ctx.fill();
-      text(`MEMASAK ${c.dish.toUpperCase()}…`, 640, 322, 12, '#ffe9c4', 'center');
+      rr(813, 448, 224 * frac, 14, 6); ctx.fill();
+      text(`MEMASAK ${c.dish.toUpperCase()}…`, 925, 462, 12, '#ffe9c4', 'center');
     }
   }
 
   function drawDialog(state) {
     if (!state.dialog) return;
     const d = state.dialog;
+    // R3: narrowed, shifted left — clear of cat spot 0 (930,555) AND of the
+    // fish (837,600): right edge 820, fish label starts ~825.
     ctx.fillStyle = 'rgba(8,10,24,0.92)';
-    rr(180, 556, 920, 84, 10); ctx.fill();
+    rr(100, 556, 720, 84, 10); ctx.fill();
     ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.stroke();
-    // Portrait chip.
-    ctx.fillStyle = d.portrait === 'kucing' ? '#0d0d12' : d.portrait === 'kamu' ? '#3d5a80' : '#dfe6f2';
-    rr(196, 570, 56, 56, 8); ctx.fill();
-    if (d.portrait === 'kucing') {
-      ctx.fillStyle = '#ffd23e';
-      ctx.beginPath(); ctx.ellipse(216, 592, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(232, 592, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#0d0d12';
-      ctx.beginPath(); ctx.moveTo(208, 578); ctx.lineTo(212, 566); ctx.lineTo(218, 576); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(230, 576); ctx.lineTo(236, 566); ctx.lineTo(240, 578); ctx.closePath(); ctx.fill();
-    } else if (d.portrait === 'kamu') {
-      ctx.fillStyle = '#c98d5f';
-      ctx.beginPath(); ctx.arc(224, 596, 16, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#2a4a6a';
-      ctx.beginPath(); ctx.arc(224, 588, 16, Math.PI, 0); ctx.fill();
+    // Portrait chip: 'bapak' uses the father portrait; 'kamu' stays procedural.
+    const chip = d.portrait === 'bapak' ? asset('fatherChip') : null;
+    if (chip) {
+      ctx.save();
+      rr(116, 570, 56, 56, 8); ctx.clip();
+      ctx.drawImage(chip, 116, 570, 56, 56);
+      ctx.restore();
+      ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 1.5;
+      rr(116, 570, 56, 56, 8); ctx.stroke();
     } else {
-      ctx.fillStyle = '#e8edf7';
-      ctx.beginPath(); ctx.arc(224, 596, 16, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#1a1a26';
-      ctx.beginPath(); ctx.ellipse(218, 594, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(230, 594, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
-      if (d.portrait === 'mbak') {
-        ctx.fillStyle = '#7a2d3d';
-        ctx.beginPath(); ctx.moveTo(204, 584); ctx.quadraticCurveTo(224, 566, 244, 584); ctx.closePath(); ctx.fill();
-      } else if (d.portrait === 'sastro') {
-        ctx.fillStyle = '#2a2a32';
-        ctx.beginPath(); ctx.arc(224, 586, 15, Math.PI, 0); ctx.fill();
-      } else if (d.portrait === 'kafan') {
-        ctx.strokeStyle = '#8a7a5a'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(210, 594); ctx.lineTo(238, 594); ctx.stroke();
+      ctx.fillStyle = d.portrait === 'kucing' ? '#0d0d12' : d.portrait === 'kamu' ? '#3d5a80' : '#dfe6f2';
+      rr(116, 570, 56, 56, 8); ctx.fill();
+      if (d.portrait === 'kucing') {
+        ctx.fillStyle = '#ffd23e';
+        ctx.beginPath(); ctx.ellipse(136, 594, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(152, 594, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0d0d12';
+        ctx.beginPath(); ctx.moveTo(128, 580); ctx.lineTo(132, 568); ctx.lineTo(138, 578); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(150, 578); ctx.lineTo(156, 568); ctx.lineTo(160, 580); ctx.closePath(); ctx.fill();
+      } else if (d.portrait === 'kamu') {
+        ctx.fillStyle = '#c98d5f';
+        ctx.beginPath(); ctx.arc(144, 598, 16, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#2a4a6a';
+        ctx.beginPath(); ctx.arc(144, 590, 16, Math.PI, 0); ctx.fill();
+      } else if (d.portrait === 'bapak') {
+        // Fallback if father_chip.png fails: older face, grey hair, moustache.
+        ctx.fillStyle = '#c98d5f';
+        ctx.beginPath(); ctx.arc(144, 598, 16, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#cfcfcf';
+        ctx.beginPath(); ctx.arc(144, 588, 15, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = '#8a8a8a';
+        ctx.fillRect(134, 600, 20, 4);
+      } else {
+        ctx.fillStyle = '#e8edf7';
+        ctx.beginPath(); ctx.arc(144, 598, 16, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1a1a26';
+        ctx.beginPath(); ctx.ellipse(138, 596, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(150, 596, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+        if (d.portrait === 'mbak') {
+          ctx.fillStyle = '#7a2d3d';
+          ctx.beginPath(); ctx.moveTo(124, 586); ctx.quadraticCurveTo(144, 568, 164, 586); ctx.closePath(); ctx.fill();
+        } else if (d.portrait === 'sastro') {
+          ctx.fillStyle = '#2a2a32';
+          ctx.beginPath(); ctx.arc(144, 588, 15, Math.PI, 0); ctx.fill();
+        } else if (d.portrait === 'kafan') {
+          ctx.strokeStyle = '#8a7a5a'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(130, 596); ctx.lineTo(158, 596); ctx.stroke();
+        }
       }
     }
-    text(d.speaker, 268, 584, 15, '#ffd9a0', 'left', true);
+    text(d.speaker, 188, 584, 15, '#ffd9a0', 'left', true);
     // Wrap the line to two rows.
     ctx.font = font(16, false);
     const words = d.text.split(' ');
     let line = '';
     let y = 606;
     for (const w of words) {
-      if (ctx.measureText(line + w).width > 800 && line) {
-        text(line.trim(), 268, y, 16, '#f2ead0');
+      if (ctx.measureText(line + w).width > 600 && line) {
+        text(line.trim(), 188, y, 16, '#f2ead0');
         line = '';
         y += 20;
       }
       line += w + ' ';
     }
-    if (line.trim()) text(line.trim(), 268, y, 16, '#f2ead0');
-    text('KLIK UNTUK LANJUT ▸', 1064, 628, 11, '#c9b48a', 'right');
+    if (line.trim()) text(line.trim(), 188, y, 16, '#f2ead0');
+    // Top-right, so it can never collide with a wrapped second line.
+    text('KLIK UNTUK LANJUT ▸', 804, 580, 11, '#c9b48a', 'right');
   }
 
   function drawInventory(state) {
@@ -707,8 +819,49 @@ export function createRenderer(canvas) {
   }
 
   function drawEnding(state) {
-    ctx.fillStyle = '#070b1d';
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    if (state.ending === 'true') {
+      const father = asset('father');
+      if (father) {
+        // TRUE ending: father full-bleed, dawn tint over everything, warm
+        // gradient breaking from the left sky — no roof band.
+        ctx.drawImage(father, 0, 0, VIEW_W, VIEW_H);
+        const tint = ctx.createLinearGradient(0, 0, VIEW_W, 0);
+        tint.addColorStop(0, 'rgba(255,170,90,0.30)');
+        tint.addColorStop(0.55, 'rgba(255,150,70,0.13)');
+        tint.addColorStop(1, 'rgba(255,140,60,0.05)');
+        ctx.fillStyle = tint;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+        const sky = ctx.createLinearGradient(0, 0, 560, 320);
+        sky.addColorStop(0, 'rgba(255,190,110,0.34)');
+        sky.addColorStop(1, 'rgba(255,190,110,0)');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, VIEW_W, 320);
+        // Scrims keep the ending text readable over the photo.
+        const top = ctx.createLinearGradient(0, 0, 0, 280);
+        top.addColorStop(0, 'rgba(5,7,18,0.62)');
+        top.addColorStop(1, 'rgba(5,7,18,0)');
+        ctx.fillStyle = top;
+        ctx.fillRect(0, 0, VIEW_W, 280);
+        const scrim = ctx.createLinearGradient(0, 380, 0, VIEW_H);
+        scrim.addColorStop(0, 'rgba(5,7,18,0)');
+        scrim.addColorStop(1, 'rgba(5,7,18,0.78)');
+        ctx.fillStyle = scrim;
+        ctx.fillRect(0, 380, VIEW_W, 340);
+      } else {
+        // Fallback: the flat dark ending, warmed for the dawn.
+        ctx.fillStyle = '#070b1d';
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+        const dg = ctx.createLinearGradient(0, 0, 0, 320);
+        dg.addColorStop(0, 'rgba(255,140,60,0)');
+        dg.addColorStop(1, 'rgba(255,140,60,0.30)');
+        ctx.fillStyle = dg;
+        ctx.fillRect(0, 0, VIEW_W, 320);
+      }
+    } else {
+      // Normal / bad endings stay flat, as before.
+      ctx.fillStyle = '#070b1d';
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
     const titles = {
       true: 'ENDING — PESANAN TERAKHIR SELESAI',
       normal: 'ENDING — WARUNG TUTUP',
@@ -734,19 +887,117 @@ export function createRenderer(canvas) {
     text('Klik untuk bermain lagi', 640, y + 110, 15, '#ffb347', 'center');
   }
 
+  // ---- image-based scene (R3) --------------------------------------------------
+  // Dynamic petromaks glow over the photo: halo at the lantern + its orange
+  // reflection in the wet road. lampGlow() is 0 when the lamp is dead, so the
+  // glow (and the puddle reflection) vanish with it.
+  function drawLampGlow(state) {
+    const glow = lampGlow(state);
+    if (glow <= 0) return;
+    const lampX = 768; const lampY = 262;
+    const lg = ctx.createRadialGradient(lampX, lampY, 6, lampX, lampY, 210);
+    lg.addColorStop(0, `rgba(255,170,60,${0.5 * glow})`);
+    lg.addColorStop(0.4, `rgba(255,140,40,${0.2 * glow})`);
+    lg.addColorStop(1, 'rgba(255,140,40,0)');
+    ctx.fillStyle = lg;
+    ctx.fillRect(lampX - 220, lampY - 220, 440, 440);
+    const pg = ctx.createRadialGradient(860, 625, 10, 860, 625, 220);
+    pg.addColorStop(0, `rgba(255,150,50,${0.28 * glow})`);
+    pg.addColorStop(1, 'rgba(255,150,50,0)');
+    ctx.fillStyle = pg;
+    ctx.fillRect(620, 480, 480, 240);
+    // Moths circling the lamp.
+    ctx.fillStyle = 'rgba(255,230,170,0.8)';
+    for (let i = 0; i < 4; i += 1) {
+      const a = state.time * 1.4 + (i * Math.PI) / 2;
+      ctx.beginPath(); ctx.arc(lampX + Math.cos(a) * 42, lampY - 4 + Math.sin(a * 1.3) * 26, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Sprites + small state overlays that sit on the photo: fish, thermos, the
+  // old nota in the drawer, wok steam while cooking. Each has a procedural
+  // fallback when its image failed to load.
+  function drawImageOverlays(state) {
+    const fish = asset('fish');
+    if (!state.fishTaken) {
+      if (fish) ctx.drawImage(fish, HOTSPOTS.fish.x, HOTSPOTS.fish.y, HOTSPOTS.fish.w, HOTSPOTS.fish.h);
+      else {
+        ctx.fillStyle = '#c9c9c9';
+        ctx.beginPath(); ctx.ellipse(865, 618, 20, 8, -0.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(883, 616); ctx.lineTo(895, 610); ctx.lineTo(895, 624); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#222';
+        ctx.beginPath(); ctx.arc(855, 616, 2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    const thermos = asset('thermos');
+    if (thermos) ctx.drawImage(thermos, HOTSPOTS.thermos.x, HOTSPOTS.thermos.y, HOTSPOTS.thermos.w, HOTSPOTS.thermos.h);
+    else {
+      ctx.fillStyle = '#c94f3d';
+      rr(1124, 520, 32, 45, 8); ctx.fill();
+      ctx.fillStyle = '#e8e0c8';
+      rr(1128, 513, 24, 10, 4); ctx.fill();
+    }
+    if (state.notaFound) {
+      ctx.fillStyle = '#f2ead0';
+      ctx.save(); ctx.translate(990, 452); ctx.rotate(-0.08);
+      ctx.fillRect(-26, -14, 52, 28);
+      ctx.fillStyle = '#5a4a2a';
+      ctx.fillRect(-20, -8, 40, 2); ctx.fillRect(-20, -2, 40, 2); ctx.fillRect(-20, 4, 28, 2);
+      ctx.restore();
+    }
+    if (state.cooking) {
+      ctx.fillStyle = 'rgba(255,255,255,0.30)';
+      for (let i = 0; i < 5; i += 1) {
+        const sy = 352 - ((state.time * 40 + i * 22) % 60);
+        ctx.beginPath(); ctx.ellipse(1012 + i * 12 + Math.sin(state.time * 2 + i) * 6, sy, 8, 14, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
+  // Lamp dead: darkness takes the scene, and the lamp itself goes black.
+  function drawDeadMask(state) {
+    ctx.fillStyle = 'rgba(2,4,12,0.62)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillStyle = 'rgba(0,0,0,0.78)';
+    ctx.beginPath(); ctx.ellipse(768, 262, 78, 105, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
   function draw(state, screen) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#070b1d';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
     if (screen === SCREEN_ENDING) { drawEnding(state); return; }
-    drawSky(state);
-    drawRoad(state);
-    if (state.customer) drawGhost(state, state.customer);
-    drawCart(state);
-    drawVendor(state);
-    drawCat(state);
-    drawWeather(state);
+    const bg = asset('bg');
+    if (bg) {
+      // Main path: the photo, then light, sprites, ghost, cat, weather.
+      ctx.drawImage(bg, 0, 0, VIEW_W, VIEW_H);
+      drawLampGlow(state);
+      // Dawn breaking (only ever true in the staged ending shot): a warm
+      // wash from the left sky, not a roof band.
+      if (state.dawn) {
+        const dg = ctx.createLinearGradient(0, 0, 640, 0);
+        dg.addColorStop(0, 'rgba(255,170,90,0.30)');
+        dg.addColorStop(1, 'rgba(255,170,90,0)');
+        ctx.fillStyle = dg;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      }
+      if (state.customer) drawGhost(state, state.customer);
+      drawImageOverlays(state);
+      drawCat(state);
+      if (state.lamp === 'dead') drawDeadMask(state);
+      drawWeather(state, true);
+    } else {
+      // Fallback: the old procedural scene, unchanged. The vendor is only
+      // painted here — never stacked on top of the photo.
+      drawSky(state);
+      drawRoad(state);
+      if (state.customer) drawGhost(state, state.customer);
+      drawCart(state);
+      drawVendor(state);
+      drawCat(state);
+      drawWeather(state, false);
+    }
     drawTopBar(state);
     drawLabels(state);
     drawDialog(state);

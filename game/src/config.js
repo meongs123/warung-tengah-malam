@@ -19,24 +19,28 @@ export const FUEL_FLICKER_BELOW = 40;
 export const FUEL_WARN_BELOW = 25;
 
 // Hotspot rectangles in logical 1280x720 space. Labels are drawn on the scene.
+// R3: remapped to the image-based bg (bg_warung.png 1376x768, ~0.93 scale).
 export const HOTSPOTS = {
-  lamp: { x: 600, y: 118, w: 84, h: 118, label: 'PETROMAKS', hint: 'Lihat / Perbaiki' },
-  cart: { x: 330, y: 330, w: 560, h: 210, label: 'GEROBAK NASI GORENG', hint: 'Masak / Laci' },
-  wajan: { x: 520, y: 330, w: 150, h: 80, label: 'WAJAN', hint: 'Masak pesanan' },
-  cat: { x: 880, y: 560, w: 130, h: 70, label: 'KUCING HITAM', hint: 'Periksa / Beri ikan' },
-  road: { x: 60, y: 180, w: 220, h: 330, label: 'JALAN GELAP', hint: 'Periksa / Panggil' },
-  fish: { x: 180, y: 545, w: 130, h: 60, label: 'SISA IKAN', hint: 'Ambil' },
-  thermos: { x: 1010, y: 420, w: 110, h: 110, label: 'TERMOS KOPI', hint: 'Seduh kopi' },
-  drawer: { x: 700, y: 430, w: 110, h: 70, label: 'LACI GEROBAK', hint: 'Buka pakai obeng' },
-  customer: { x: 120, y: 300, w: 170, h: 240, label: 'PELANGGAN', hint: 'Layani / Bicara' },
+  lamp: { x: 726, y: 197, w: 84, h: 131, label: 'PETROMAKS', hint: 'Lihat / Perbaiki' },
+  cart: { x: 744, y: 122, w: 475, h: 497, label: 'GEROBAK NASI GORENG', hint: 'Masak / Laci' },
+  wajan: { x: 986, y: 366, w: 102, h: 61, label: 'WAJAN', hint: 'Masak pesanan' },
+  cat: { x: 930, y: 555, w: 95, h: 90, label: 'KUCING HITAM', hint: 'Periksa / Beri ikan' },
+  road: { x: 40, y: 380, w: 460, h: 200, label: 'JALAN GELAP', hint: 'Periksa / Panggil' },
+  fish: { x: 837, y: 600, w: 56, h: 37, label: 'SISA IKAN', hint: 'Ambil' },
+  thermos: { x: 1120, y: 520, w: 40, h: 45, label: 'TERMOS KOPI', hint: 'Seduh kopi' },
+  drawer: { x: 935, y: 430, w: 110, h: 105, label: 'LACI GEROBAK', hint: 'Buka pakai obeng' },
+  customer: { x: 300, y: 360, w: 200, h: 240, label: 'PELANGGAN', hint: 'Layani / Bicara' },
 };
 
 // Cat perches: the cat moves every time the lamp flickers.
+// R3: spot 0 under the cart (by the wheel), 1 on the small stool, 2 at the
+// roadside by the bamboo fence, 3 on the cart counter. The small table at
+// (1080,540,135,135) is visual only, not a hotspot.
 export const CAT_SPOTS = [
-  { x: 870, y: 485, w: 130, h: 70, note: 'di bawah gerobak' },
-  { x: 930, y: 480, w: 120, h: 64, note: 'di samping meja kecil' },
-  { x: 290, y: 490, w: 120, h: 64, note: 'di atas peti kayu' },
-  { x: 700, y: 345, w: 120, h: 60, note: 'di atas gerobak' },
+  { x: 930, y: 555, w: 95, h: 90, note: 'di bawah gerobak' },
+  { x: 1090, y: 535, w: 110, h: 75, note: 'di atas bangku kecil' },
+  { x: 150, y: 555, w: 120, h: 70, note: 'di tepi jalan, dekat pagar bambu' },
+  { x: 960, y: 350, w: 110, h: 80, note: 'di atas meja gerobak' },
 ];
 
 export const ITEMS = [

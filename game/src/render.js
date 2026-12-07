@@ -126,6 +126,14 @@ export function createRenderer(canvas) {
     // Lit windows in the distance.
     ctx.fillStyle = 'rgba(255,190,90,0.75)';
     [[60, 245], [280, 232], [460, 238], [730, 246], [930, 242], [1120, 248]].forEach(([x, y]) => ctx.fillRect(x, y, 7, 9));
+    // True-ending dawn: a warm band breaks over the rooftops.
+    if (state.dawn) {
+      const dg = ctx.createLinearGradient(0, 230, 0, 320);
+      dg.addColorStop(0, 'rgba(255,140,60,0)');
+      dg.addColorStop(1, 'rgba(255,140,60,0.38)');
+      ctx.fillStyle = dg;
+      ctx.fillRect(0, 230, VIEW_W, 90);
+    }
     // String lights across the top of the stall.
     ctx.strokeStyle = 'rgba(20,16,10,0.9)';
     ctx.lineWidth = 2;
@@ -676,8 +684,8 @@ export function createRenderer(canvas) {
     if (state.feedback && state.time < state.feedback.until) {
       ctx.font = font(15, false);
       const w = ctx.measureText(state.feedback.text).width + 30;
-      pill(640 - w / 2, 60, w, 30, 'rgba(20,40,20,0.92)', '#7ac74f');
-      text(state.feedback.text, 640, 80, 15, '#c9f2a8', 'center');
+      pill(20, 56, w, 30, 'rgba(20,40,20,0.92)', '#7ac74f');
+      text(state.feedback.text, 35, 76, 15, '#c9f2a8', 'left');
     }
   }
 

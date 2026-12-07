@@ -34,6 +34,7 @@ export function createState() {
     clockMin: CLOCK_START_MIN,
     clockAcc: 0,
     fuel: FUEL_START,
+    fuelWarned: false,
     lamp: 'dim', // dim | fixed | lit | dead
     pumpFixed: false,
     flicker: 0, // 0..1 lamp flicker phase
@@ -48,6 +49,7 @@ export function createState() {
     served: 0,
     customerIndex: -1, // -1 none, 0..2 active customer
     customer: null,
+    pendingArrival: null, // index of the next customer, summoned on the next click
     dishReady: null, // dish name waiting to be served
     cooking: null, // { dish, left, total }
     dialog: null, // { speaker, text, portrait }
@@ -59,6 +61,7 @@ export function createState() {
     choice: null, // 'final' when the last customer asks
     ending: null, // 'true' | 'normal' | 'bad'
     endingText: '',
+    dawn: false,
     rainSeed: 7,
     bell: false,
     highlight: null, // hotspot id the staged shot highlights (cover/puzzle/ending)
@@ -103,6 +106,7 @@ function flash(state, text) {
 }
 
 export function currentCustomer(state) {
+  if (state.pendingArrival != null) return null;
   return state.customerIndex >= 0 ? CUSTOMERS[state.customerIndex] : null;
 }
 
@@ -130,6 +134,10 @@ export function tick(state, dt) {
       return;
     }
   }
+  if (state.lamp === 'lit' && state.fuel < 40 && !state.fuelWarned) {
+    state.fuelWarned = true;
+    flash(state, 'MINYAK MENIPIS — oles korek lagi ke petromaks');
+  }
   if (state.cooking) {
     state.cooking.left -= dt;
     if (state.cooking.left <= 0) {
@@ -153,7 +161,6 @@ function arriveCustomer(state, index) {
   state.customer = CUSTOMERS[index];
   state.bell = true;
   say(state, state.customer.name, state.customer.line, state.customer.id);
-  say(state, state.customer.name, `Pesanan: ${state.customer.order}.`, state.customer.id);
   flash(state, `PELANGGAN DATANG — ${state.customer.name.toUpperCase()}`);
 }
 
@@ -198,6 +205,12 @@ export function clickAt(state, x, y) {
   // Dialog advances first.
   if (state.dialog) { advanceDialog(state); return 'dialog'; }
   if (state.choice) return 'choice';
+  if (state.pendingArrival != null && !state.dialog) {
+    const next = state.pendingArrival;
+    state.pendingArrival = null;
+    arriveCustomer(state, next);
+    return 'arrive';
+  }
   const id = hotspotAt(state, x, y);
   if (!id) {
     state.selected = null;
@@ -224,6 +237,7 @@ function useItem(state, id) {
       if (!state.pumpFixed) { say(state, 'Kamu', 'Apinya langsung mati lagi — pompanya masih longgar. Kencangkan dulu dengan obeng.', 'kamu'); return 'item'; }
       state.lamp = 'lit';
       state.fuel = FUEL_FULL;
+      state.fuelWarned = false;
       flash(state, 'PETROMAKS MENYALA — CAHAYA KEMBALI');
       say(state, 'Kamu', 'Cahaya oranye membanjiri warung. Di ujung jalan, sesosok mulai mendekat…', 'kamu');
       if (state.customerIndex === -1) arriveCustomer(state, 0);
@@ -256,7 +270,7 @@ function inspect(state, id) {
     if (state.lamp === 'dead') say(state, 'Kamu', 'Petromaks sudah padam. Terlambat.', 'kamu');
     else if (!state.pumpFixed) say(state, 'Kamu', 'Cahayanya berkedip-kedip. Tekanannya mulai turun — pompanya longgar. Obeng bisa mengencangkannya.', 'kamu');
     else if (state.lamp === 'fixed') say(state, 'Kamu', 'Pompa sudah kencang. Nyalakan dengan korek.', 'kamu');
-    else say(state, 'Kamu', `Petromaks menyala hangat. Minyak ${Math.round(state.fuel)}%. Jangan biarkan mati sebelum tengah malam.`, 'kamu');
+    else say(state, 'Kamu', `Petromaks menyala hangat. Minyak ${Math.round(state.fuel)}%. Kalau menipis, oles korek lagi ke petromaks.`, 'kamu');
     return 'inspect';
   }
   if (id === 'cat') {
@@ -337,7 +351,7 @@ function inspect(state, id) {
       state.customer = null;
       if (state.served === 1) {
         state.customerIndex = 1;
-        arriveCustomer(state, 1);
+        state.pendingArrival = 1; // next ghost arrives on the player's next click, not mid-queue
       } else if (state.served === 2) {
         state.customerIndex = 2;
         // The last customer waits for 23:59 or a call from the dark road.
@@ -349,7 +363,6 @@ function inspect(state, id) {
       return 'serve';
     }
     say(state, cust.name, cust.line, cust.id);
-    say(state, cust.name, `Pesanan: ${cust.order}.`, cust.id);
     return 'inspect';
   }
   return 'inspect';

@@ -1,9 +1,11 @@
 // Warung Tengah Malam — screenshot staging behind ?shot=cover|puzzle|ending.
 // Each shot plays the real rules forward to a real game state (no fake pixels):
 // cover = lamp lit, first ghost ordering, cat on the counter, dialogue open with
-// the goal + hint, lamp hotspot highlighted; puzzle = the cat/nota beat mid-chain;
-// ending = the 23:59 final choice. Painted twice, then window.__shotReady.
-import { createState } from './state.js';
+// the goal + hint, lamp hotspot highlighted; puzzle = Pak Kafan arriving, cat
+// moved, nota in hand, feedback label visible; ending = the TRUE-ending payoff
+// (dawn breaking, cat reveal, all 3 ghosts served, no choice modal).
+// Painted twice, then window.__shotReady.
+import { createState, CUSTOMERS } from './state.js';
 
 function openDialog(state, speaker, text, portrait) {
   state.dialogQueue.push({ speaker, text, portrait });
@@ -13,10 +15,11 @@ function openDialog(state, speaker, text, portrait) {
 export function stageShot(name) {
   const state = createState();
   if (name === 'puzzle') {
-    // Mid-chain: lamp fixed and lit, fish found, cat moved, nota in hand.
+    // Mid-chain: lamp fixed and lit, fish found, cat moved, nota in hand,
+    // Pak Kafan arriving with his coffee order.
     state.lamp = 'lit';
     state.pumpFixed = true;
-    state.fuel = 82;
+    state.fuel = 68;
     state.fishTaken = true;
     state.catMoved = true;
     state.catSpot = 1;
@@ -24,32 +27,32 @@ export function stageShot(name) {
     state.notaFound = true;
     state.served = 1;
     state.customerIndex = 1;
-    state.customer = null;
+    state.customer = CUSTOMERS[1];
     state.clockMin = 23 * 60 + 51;
-    state.highlight = 'cat';
+    state.highlight = 'customer';
+    state.feedback = { text: 'NOTA TUA DITEMUKAN', until: 99 };
     openDialog(state, 'Kamu', 'Nota tua milik Bapak: "Satu porsi nasi goreng spesial — untuk Sastro. Belum sempat diantar."', 'kamu');
     openDialog(state, 'Kucing Hitam', 'Meong. (Kucing itu menatapmu, seolah berkata: siapkan pesanannya.)', 'kucing');
     return state;
   }
   if (name === 'ending') {
-    // The 23:59 final choice: all three ghosts served, Sastro speaking.
+    // TRUE-ending payoff (no choice modal): dawn breaking, all three ghosts
+    // served, Pak Sastro present, the cat's shadow revealed as Bapak's.
     state.lamp = 'lit';
     state.pumpFixed = true;
-    state.fuel = 64;
+    state.fuel = 61;
+    state.fishTaken = true;
     state.notaFound = true;
     state.specialReady = true;
     state.served = 3;
     state.customerIndex = 2;
-    state.customer = {
-      id: 'sastro', name: 'Pak Sastro', order: 'Nasi goreng spesial',
-      line: 'Adek… kamu sudah besar sekarang. Bapakmu pasti bangga.',
-      hint: 'Dia memanggilmu dengan nama kecil yang hanya diketahui bapakmu.',
-      cook: 'wajan', dish: 'Nasi Goreng Spesial', cookTime: 3.0,
-    };
-    state.clockMin = 23 * 60 + 59;
-    state.choice = 'final';
-    state.highlight = 'customer';
-    openDialog(state, 'Pak Sastro', 'Besok kamu nggak perlu buka warung lagi. Bapakmu sudah menunggumu di rumah… kecuali kamu memilih lain.', 'sastro');
+    state.customer = CUSTOMERS[2];
+    state.catSpot = 3;
+    state.catStage = 3;
+    state.clockMin = 24 * 60; // 00.00 — the night is won
+    state.dawn = true;
+    state.feedback = { text: 'PESANAN TERAKHIR SELESAI — ENDING SEJATI', until: 99 };
+    openDialog(state, 'Pak Sastro', 'Besok warung buka lagi… untuk yang masih hidup dan yang sudah pergi.', 'sastro');
     return state;
   }
   // cover (default): the richest moment — lamp lit, Mbak Berpayung ordering,
@@ -60,12 +63,7 @@ export function stageShot(name) {
   state.catSpot = 3;
   state.catMoved = true;
   state.customerIndex = 0;
-  state.customer = {
-    id: 'mbak', name: 'Mbak Berpayung', order: 'Nasi goreng tanpa kecap',
-    line: 'Mas, jangan terlalu lama ya. Saya sudah ditunggu.',
-    hint: 'Dia tidak meninggalkan jejak air, padahal hujan deras.',
-    cook: 'wajan', dish: 'Nasi Goreng Tanpa Kecap', cookTime: 2.5,
-  };
+  state.customer = CUSTOMERS[0];
   state.clockMin = 23 * 60 + 47;
   state.highlight = 'lamp';
   openDialog(state, 'Mbak Berpayung', 'Mas, nasi goreng tanpa kecap, ya. Jangan terlalu lama — saya sudah ditunggu. (Dia tidak meninggalkan jejak air, padahal hujan deras.)', 'mbak');

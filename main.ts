@@ -37,7 +37,8 @@ if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), joi
 // screenshots/ and dossier.json).
 // Warung Tengah Malam: 3 screenshots, all real renders of the game's own ?shot
 // states (cover = lamp lit + first ghost ordering + cat on the cart + dialogue
-// open; puzzle = the nota beat; ending = the 23:59 final choice), each a JPEG
+// open; puzzle = Pak Kafan arriving + the nota beat; ending = the true-ending
+// payoff at 00.00: dawn, cat reveal, all 3 ghosts served, no modal), each a JPEG
 // under the 256 KiB cap — the gate refuses anything else, so the caps below are
 // checked here before the dossier is written, not after.
 const caps: DossierCaps = {

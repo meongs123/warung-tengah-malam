@@ -33,7 +33,7 @@ export const HOTSPOTS = {
 
 // Cat perches: the cat moves every time the lamp flickers.
 export const CAT_SPOTS = [
-  { x: 870, y: 505, w: 130, h: 70, note: 'di bawah gerobak' },
+  { x: 870, y: 485, w: 130, h: 70, note: 'di bawah gerobak' },
   { x: 930, y: 480, w: 120, h: 64, note: 'di samping meja kecil' },
   { x: 290, y: 490, w: 120, h: 64, note: 'di atas peti kayu' },
   { x: 700, y: 345, w: 120, h: 60, note: 'di atas gerobak' },

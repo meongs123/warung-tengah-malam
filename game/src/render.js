@@ -552,7 +552,7 @@ export function createRenderer(canvas) {
     const cart = HOTSPOTS.cart;
     labelTag(cart.x + 150, cart.y - 40, 'GEROBAK NASI GORENG', 'wajan · laci · menu kapur', hot === 'cart' || hot === 'wajan');
     const spot = catSpotRect(state);
-    labelTag(spot.x + spot.w / 2, spot.y - 40, 'KUCING HITAM', 'penjaga warung', hot === 'cat');
+    labelTag(spot.x + spot.w / 2, spot.y - 52, 'KUCING HITAM', 'penjaga warung', hot === 'cat');
     labelTag(170, 170, 'JALAN GELAP', 'pelanggan datang dari sini', hot === 'road');
     if (!state.fishTaken) labelTag(245, 500, 'SISA IKAN', 'ambil untuk kucing', hot === 'fish');
     labelTag(1065, 392, 'TERMOS KOPI', 'kopi tubruk Bapak', hot === 'thermos');

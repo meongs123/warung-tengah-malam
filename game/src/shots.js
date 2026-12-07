@@ -1,9 +1,11 @@
-// Warung Tengah Malam — screenshot staging behind ?shot=cover|puzzle|ending.
+// Warung Tengah Malam — screenshot staging behind ?shot=cover|puzzle|dialogue|ending.
 // Each shot plays the real rules forward to a real game state (no fake pixels):
 // cover = lamp lit, first ghost ordering, cat on the counter, dialogue open with
 // the goal + hint, lamp hotspot highlighted; puzzle = Pak Kafan arriving, cat
-// moved, nota in hand, feedback label visible; ending = the TRUE-ending payoff
-// (dawn breaking, cat reveal, all 3 ghosts served, no choice modal).
+// moved, nota in hand, feedback label visible; dialogue = Mbak Berpayung as the
+// active customer, cat under the cart, her "don't take too long" line open,
+// customer hotspot highlighted; ending = the TRUE-ending payoff (dawn breaking,
+// cat reveal, all 3 ghosts served, no choice modal).
 // Painted twice, then window.__shotReady.
 import { createState, CUSTOMERS } from './state.js';
 
@@ -33,6 +35,20 @@ export function stageShot(name) {
     state.feedback = { text: 'NOTA TUA DITEMUKAN', until: 99 };
     openDialog(state, 'Kamu', 'Nota tua milik Bapak: "Satu porsi nasi goreng spesial — untuk Sastro. Belum sempat diantar."', 'kamu');
     openDialog(state, 'Kucing Hitam', 'Meong. (Kucing itu menatapmu, seolah berkata: siapkan pesanannya.)', 'kucing');
+    return state;
+  }
+  if (name === 'dialogue') {
+    // Mbak Berpayung ordering, lamp lit, cat under the cart (spot 0, visible
+    // without covering the dialogue), customer hotspot highlighted.
+    state.lamp = 'lit';
+    state.pumpFixed = true;
+    state.fuel = 74;
+    state.catSpot = 0;
+    state.customerIndex = 0;
+    state.customer = CUSTOMERS[0];
+    state.clockMin = 23 * 60 + 48;
+    state.highlight = 'customer';
+    openDialog(state, 'Mbak Berpayung', 'Mas, jangan terlalu lama ya. Saya sudah ditunggu. (Dia tidak meninggalkan jejak air, padahal hujan deras.)', 'mbak');
     return state;
   }
   if (name === 'ending') {

@@ -1,6 +1,6 @@
 // Warung Tengah Malam — boot and the one loop. The game runs on a fixed clock
 // (one game minute every 4 real seconds); the renderer paints the state every
-// frame. ?shot=cover|puzzle|ending (with &seed=N ignored, the shots are staged
+// frame. ?shot=cover|puzzle|dialogue|ending (with &seed=N ignored, the shots are staged
 // from the real rules) paints that scene twice and sets window.__shotReady.
 //
 // Click a hotspot to inspect it; select korek/obeng in the inventory strip,

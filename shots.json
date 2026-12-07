@@ -1,5 +1,18 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=cover&seed=1" },
-  { "name": "2-puzzle.jpg", "query": "?shot=puzzle&seed=1" },
-  { "name": "3-ending.jpg", "query": "?shot=ending&seed=1" }
+  {
+    "name": "1-cover.jpg",
+    "query": "?shot=cover&seed=1"
+  },
+  {
+    "name": "2-puzzle.jpg",
+    "query": "?shot=puzzle&seed=1"
+  },
+  {
+    "name": "3-dialogue.jpg",
+    "query": "?shot=dialogue&seed=1"
+  },
+  {
+    "name": "4-ending.jpg",
+    "query": "?shot=ending&seed=1"
+  }
 ]

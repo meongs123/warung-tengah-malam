@@ -1,53 +1,62 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Warung Tengah Malam — pointer + keyboard input in logical 1280x720 space.
+// Click: use the selected inventory item, or inspect the hotspot. Right-click (or
+// the P key) toggles inspect mode. Number keys 1/2 select korek/obeng.
+import { HOTSPOTS, VIEW_H, VIEW_W } from './config.js';
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+export function createInput(canvas, onEvent) {
+  let scale = 1;
+  let ox = 0;
+  let oy = 0;
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
+  function syncTransform() {
+    const rect = canvas.getBoundingClientRect();
+    scale = Math.min(rect.width / VIEW_W, rect.height / VIEW_H);
+    ox = (rect.width - VIEW_W * scale) / 2;
+    oy = (rect.height - VIEW_H * scale) / 2;
+  }
 
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
+  function toLogical(event) {
+    syncTransform();
+    return {
+      x: (event.clientX - canvas.getBoundingClientRect().left - ox) / scale,
+      y: (event.clientY - canvas.getBoundingClientRect().top - oy) / scale,
+    };
+  }
 
+  canvas.addEventListener('pointermove', (event) => {
+    const p = toLogical(event);
+    onEvent({ type: 'move', x: p.x, y: p.y });
+  });
+  canvas.addEventListener('pointerdown', (event) => {
+    const p = toLogical(event);
+    if (event.button === 2) onEvent({ type: 'inspect-toggle', x: p.x, y: p.y });
+    else onEvent({ type: 'click', x: p.x, y: p.y });
+  });
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
+    if (event.code === 'Digit1') onEvent({ type: 'select', item: 'korek' });
+    else if (event.code === 'Digit2') onEvent({ type: 'select', item: 'obeng' });
+    else if (event.code === 'KeyP') onEvent({ type: 'inspect-toggle' });
+    else if (event.code === 'Space' || event.code === 'Enter') onEvent({ type: 'advance' });
+    else return;
     event.preventDefault();
-  });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
-  });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
   });
 
   return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
+    // The choice buttons drawn by render.js, in logical space.
+    choiceRect(kind) {
+      if (kind === 'serve') return { x: 390, y: 350, w: 500, h: 48 };
+      return { x: 390, y: 410, w: 500, h: 48 };
     },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
+    // Inventory slots drawn by render.js, in logical space.
+    inventoryRect(item) {
+      return item === 'korek' ? { x: 130, y: 658, w: 180, h: 52 } : { x: 330, y: 658, w: 180, h: 52 };
+    },
+    inRect(p, r) {
+      return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+    },
+    hotspotLabel() {
+      return HOTSPOTS;
     },
   };
 }

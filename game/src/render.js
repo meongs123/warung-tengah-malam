@@ -1,138 +1,749 @@
-// Drawing only: the world's state and the current screen in, pixels out. The 1280x720 playfield
-// is scaled to fit the window and centred, the margin filled with the backdrop colour. Flat
-// rectangles and circles, canvas text for the HUD and the panels. Text that holds a number is
-// rebuilt only when the number changes, so a frame allocates nothing.
-import { FIELD, FONT, LIVES, PALETTE } from './config.js';
-import { KIND_COIN } from './world.js';
+// Warung Tengah Malam — drawing only: one dense painted night scene.
+// Sky, moon, rooftops, string lights, the cart, the petromaks glow, the vendor,
+// the black cat, the ghost customers, rain, mist, and every UI band carry
+// information. No game rules here; state.js owns those.
+import { CAT_SPOTS, HOTSPOTS, VIEW_H, VIEW_W } from './config.js';
+import { catSpotRect, clockText, lampGlow, objectiveText } from './state.js';
+import { FONT, FONT_UI } from './config.js';
 
-export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
-export const SCREEN_PAUSED = 'paused';
-export const SCREEN_OVER = 'over';
+export const SCREEN_ENDING = 'ending';
 
-/** The panel's width; its height grows with its lines: room for the title, the lines and the prompt. */
-const PANEL = { width: 600, top: 134, line: 34, bottom: 70 };
-const LIFE_SIZE = 20;
-const LIFE_GAP = 8;
-
-function cachedLabel(prefix) {
-  let value = -1;
-  let text = '';
-  return function label(next) {
-    if (next !== value) {
-      value = next;
-      text = prefix + next;
-    }
-    return text;
+// Deterministic speckles so the painted texture is the same every frame.
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return function next() {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+const rand = mulberry(20261206);
+const STARS = Array.from({ length: 90 }, () => ({ x: rand() * VIEW_W, y: rand() * 190, r: 0.5 + rand() * 1.4, a: 0.3 + rand() * 0.7 }));
+const GRAIN = Array.from({ length: 420 }, () => ({ x: rand() * VIEW_W, y: rand() * VIEW_H, a: rand() * 0.05 }));
+const RAIN = Array.from({ length: 110 }, () => ({ x: rand() * VIEW_W, y: rand() * VIEW_H, l: 8 + rand() * 14, s: 420 + rand() * 260 }));
 
 export function createRenderer(canvas) {
-  const context = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d');
   const view = { scale: 1, x: 0, y: 0 };
-  const scoreLabel = cachedLabel('Score ');
-  const levelLabel = cachedLabel('Level ');
-  const finalLabel = cachedLabel('Score ');
-  const bestLabel = cachedLabel('Best ');
+  const fonts = new Map();
+  function font(size, serif) {
+    const key = `${size}|${serif ? 's' : 'u'}`;
+    if (!fonts.has(key)) fonts.set(key, `${serif ? 'italic ' : ''}${size}px ${serif ? FONT : FONT_UI}`);
+    return fonts.get(key);
+  }
+  function text(value, x, y, size, color, align, serif) {
+    ctx.font = font(size, serif);
+    ctx.fillStyle = color;
+    ctx.textAlign = align || 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(value, x, y);
+  }
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function pill(x, y, w, h, fill, stroke) {
+    rr(x, y, w, h, h / 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
+  }
+  function labelTag(x, y, title, sub, hot) {
+    ctx.font = font(13, false);
+    const w = Math.max(ctx.measureText(title).width, sub ? ctx.measureText(sub).width : 0) + 22;
+    const h = sub ? 44 : 24;
+    ctx.save();
+    if (hot) { ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 14; }
+    pill(x - w / 2, y, w, h, hot ? 'rgba(46,26,8,0.92)' : 'rgba(10,14,30,0.82)', hot ? '#ffb347' : 'rgba(255,179,71,0.55)');
+    ctx.restore();
+    text(title, x, y + 17, 13, hot ? '#ffd9a0' : '#ffe9c4', 'center');
+    if (sub) text(sub, x, y + 35, 10, '#c9b48a', 'center');
+  }
 
   function resize() {
     const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(window.innerWidth * ratio);
-    const height = Math.round(window.innerHeight * ratio);
-    canvas.width = width;
-    canvas.height = height;
-    view.scale = Math.min(width / FIELD.width, height / FIELD.height);
-    view.x = (width - FIELD.width * view.scale) / 2;
-    view.y = (height - FIELD.height * view.scale) / 2;
+    canvas.width = Math.round(window.innerWidth * ratio);
+    canvas.height = Math.round(window.innerHeight * ratio);
+    view.scale = Math.min(canvas.width / VIEW_W, canvas.height / VIEW_H);
+    view.x = (canvas.width - VIEW_W * view.scale) / 2;
+    view.y = (canvas.height - VIEW_H * view.scale) / 2;
   }
 
-  const fonts = new Map();
-  function text(value, x, y, size, color, align) {
-    if (!fonts.has(size)) fonts.set(size, `${size}px ${FONT}`);
-    context.font = fonts.get(size);
-    context.fillStyle = color;
-    context.textAlign = align;
-    context.fillText(value, x, y);
+  // ---- background ------------------------------------------------------------
+  function drawSky(state) {
+    const g = ctx.createLinearGradient(0, 0, 0, 300);
+    g.addColorStop(0, '#070b1d');
+    g.addColorStop(0.55, '#101a3a');
+    g.addColorStop(1, '#1d2a4d');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VIEW_W, 320);
+    for (const s of STARS) {
+      ctx.globalAlpha = s.a * (0.7 + 0.3 * Math.sin(state.time * 0.8 + s.x));
+      ctx.fillStyle = '#dfe8ff';
+      ctx.fillRect(s.x, s.y, s.r, s.r);
+    }
+    ctx.globalAlpha = 1;
+    // Moon with halo.
+    const mg = ctx.createRadialGradient(1090, 70, 8, 1090, 70, 90);
+    mg.addColorStop(0, 'rgba(255,244,200,0.85)');
+    mg.addColorStop(0.35, 'rgba(255,244,200,0.25)');
+    mg.addColorStop(1, 'rgba(255,244,200,0)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(990, -20, 200, 200);
+    ctx.fillStyle = '#ffedb8';
+    ctx.beginPath(); ctx.arc(1090, 70, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(210,190,140,0.5)';
+    ctx.beginPath(); ctx.arc(1080, 62, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(1100, 80, 4, 0, Math.PI * 2); ctx.fill();
+    // Drifting clouds.
+    ctx.fillStyle = 'rgba(24,34,66,0.85)';
+    for (let i = 0; i < 4; i += 1) {
+      const cx = ((i * 340 + state.time * 6) % 1500) - 120;
+      ctx.beginPath();
+      ctx.ellipse(cx, 52 + i * 26, 110, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 60, 58 + i * 26, 80, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Distant rooftops + a mosque dome silhouette.
+    ctx.fillStyle = '#0b1126';
+    ctx.beginPath();
+    ctx.moveTo(0, 300);
+    ctx.lineTo(0, 235); ctx.lineTo(70, 235); ctx.lineTo(90, 210); ctx.lineTo(110, 235); ctx.lineTo(180, 235);
+    ctx.lineTo(180, 250); ctx.lineTo(260, 250); ctx.lineTo(260, 220); ctx.lineTo(330, 220); ctx.lineTo(330, 250);
+    ctx.lineTo(430, 250); ctx.lineTo(430, 228); ctx.lineTo(520, 228); ctx.lineTo(520, 252);
+    ctx.lineTo(700, 252); ctx.lineTo(700, 238); ctx.lineTo(780, 238); ctx.lineTo(780, 252);
+    ctx.lineTo(900, 252); ctx.lineTo(900, 232); ctx.lineTo(980, 232); ctx.lineTo(980, 252);
+    ctx.lineTo(1080, 252); ctx.lineTo(1080, 240); ctx.lineTo(1180, 240); ctx.lineTo(1180, 252);
+    ctx.lineTo(1280, 252); ctx.lineTo(1280, 300);
+    ctx.closePath(); ctx.fill();
+    // Lit windows in the distance.
+    ctx.fillStyle = 'rgba(255,190,90,0.75)';
+    [[60, 245], [280, 232], [460, 238], [730, 246], [930, 242], [1120, 248]].forEach(([x, y]) => ctx.fillRect(x, y, 7, 9));
+    // String lights across the top of the stall.
+    ctx.strokeStyle = 'rgba(20,16,10,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(300, 96); ctx.quadraticCurveTo(640, 150, 980, 96); ctx.stroke();
+    for (let i = 0; i <= 12; i += 1) {
+      const t = i / 12;
+      const x = 300 + t * 680;
+      const y = 96 + Math.sin(t * Math.PI) * 42;
+      const colors = ['#ffb347', '#ff7a5c', '#ffe9a8', '#9fd8ff'];
+      ctx.fillStyle = colors[i % 4];
+      ctx.globalAlpha = 0.65 + 0.35 * Math.sin(state.time * 2 + i);
+      ctx.beginPath(); ctx.arc(x, y + 8, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
-  function drawField(state) {
-    context.fillStyle = PALETTE.sky;
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
-    context.fillStyle = PALETTE.ground;
-    context.fillRect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY);
+  function drawRoad(state) {
+    const g = ctx.createLinearGradient(0, 300, 0, VIEW_H);
+    g.addColorStop(0, '#232c47');
+    g.addColorStop(0.5, '#1a2138');
+    g.addColorStop(1, '#12172a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 300, VIEW_W, VIEW_H - 300);
+    // Wet road sheen + puddle reflections of the lamp.
+    const glow = lampGlow(state);
+    const pg = ctx.createRadialGradient(640, 560, 10, 640, 560, 260);
+    pg.addColorStop(0, `rgba(255,150,50,${0.35 * glow})`);
+    pg.addColorStop(1, 'rgba(255,150,50,0)');
+    ctx.fillStyle = pg;
+    ctx.fillRect(340, 380, 600, 240);
+    ctx.fillStyle = 'rgba(160,190,255,0.10)';
+    ctx.beginPath(); ctx.ellipse(180, 585, 120, 16, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(1080, 600, 150, 18, 0, 0, Math.PI * 2); ctx.fill();
+    // Cobble hints + leaves.
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    for (let i = 0; i < 40; i += 1) ctx.fillRect(20 + (i * 97) % 1240, 520 + (i * 53) % 110, 26, 4);
+    ctx.fillStyle = 'rgba(120,90,40,0.5)';
+    for (let i = 0; i < 12; i += 1) {
+      ctx.beginPath(); ctx.ellipse(60 + (i * 113) % 1180, 610 + (i * 37) % 60, 7, 3, 0.5, 0, Math.PI * 2); ctx.fill();
+    }
+    // A tree at the dark road's edge, where the ghosts wait.
+    ctx.strokeStyle = '#0a0e1e';
+    ctx.lineWidth = 14;
+    ctx.beginPath(); ctx.moveTo(120, 330); ctx.quadraticCurveTo(110, 240, 130, 180); ctx.stroke();
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(122, 250); ctx.quadraticCurveTo(80, 210, 60, 180); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(124, 230); ctx.quadraticCurveTo(170, 200, 190, 170); ctx.stroke();
+    ctx.fillStyle = 'rgba(10,20,14,0.9)';
+    ctx.beginPath(); ctx.ellipse(120, 165, 90, 42, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(70, 185, 50, 26, 0, 0, Math.PI * 2); ctx.fill();
+  }
 
-    const items = state.items;
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item.active) continue;
-      if (item.kind === KIND_COIN) {
-        context.fillStyle = PALETTE.coin;
-        context.beginPath();
-        context.arc(item.x + item.width / 2, item.y + item.height / 2, item.width / 2, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        context.fillStyle = PALETTE.block;
-        context.fillRect(item.x, item.y, item.width, item.height);
+  // ---- the stall ---------------------------------------------------------------
+  function drawCart(state) {
+    const glow = lampGlow(state);
+    // Canopy: red-and-cream striped awning with scalloped edge.
+    for (let i = 0; i < 10; i += 1) {
+      ctx.fillStyle = i % 2 === 0 ? '#a33327' : '#e8d9b0';
+      ctx.fillRect(300 + i * 68, 100, 68, 46);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(300, 132, 680, 14);
+    for (let i = 0; i < 10; i += 1) {
+      ctx.fillStyle = i % 2 === 0 ? '#a33327' : '#e8d9b0';
+      ctx.beginPath(); ctx.arc(334 + i * 68, 146, 16, 0, Math.PI); ctx.fill();
+    }
+    ctx.fillStyle = '#7a2d22';
+    ctx.fillRect(300, 100, 10, 250);
+    ctx.fillRect(970, 100, 10, 250);
+    // Chalk menu board in Bahasa.
+    ctx.save();
+    ctx.translate(950, 170);
+    ctx.rotate(0.02);
+    ctx.fillStyle = '#20242e';
+    rr(-78, -58, 156, 116, 6); ctx.fill();
+    ctx.strokeStyle = '#8a6b3a'; ctx.lineWidth = 5; ctx.stroke();
+    text('MENU', 0, -34, 15, '#ffe9a8', 'center');
+    text('NASI GORENG 15K', 0, -14, 11, '#f2ead0', 'center');
+    text('MIE GORENG 12K', 0, 2, 11, '#f2ead0', 'center');
+    text('KOPI TUBRUK 5K', 0, 18, 11, '#f2ead0', 'center');
+    text('BUKA S/D 00.00', 0, 40, 10, '#ffb347', 'center');
+    ctx.restore();
+    // Cart body: warm wood planks, big wheel, crates, jars, banana leaves.
+    ctx.fillStyle = '#6b4423';
+    rr(330, 400, 560, 130, 10); ctx.fill();
+    ctx.fillStyle = '#7d5230';
+    for (let y = 412; y < 520; y += 22) ctx.fillRect(340, y, 540, 3);
+    ctx.fillStyle = '#5a3a1e';
+    ctx.fillRect(330, 400, 560, 12);
+    // Big cart wheel.
+    ctx.fillStyle = '#3d2712';
+    ctx.beginPath(); ctx.arc(400, 545, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(400, 545, 30, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath(); ctx.moveTo(400, 545); ctx.lineTo(400 + Math.cos(a) * 38, 545 + Math.sin(a) * 38); ctx.stroke();
+    }
+    ctx.fillStyle = '#2a1a0c';
+    ctx.beginPath(); ctx.arc(400, 545, 8, 0, Math.PI * 2); ctx.fill();
+    // Wok on the stove, steaming.
+    ctx.fillStyle = '#1c1c22';
+    ctx.beginPath(); ctx.ellipse(595, 372, 78, 26, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#c96a2e';
+    ctx.beginPath(); ctx.ellipse(595, 366, 62, 16, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#8a4a1e';
+    ctx.beginPath(); ctx.ellipse(595, 364, 46, 10, 0, 0, Math.PI * 2); ctx.fill();
+    if (state.cooking) {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      for (let i = 0; i < 5; i += 1) {
+        const sy = 350 - ((state.time * 40 + i * 22) % 60);
+        ctx.beginPath(); ctx.ellipse(570 + i * 12 + Math.sin(state.time * 2 + i) * 6, sy, 8, 14, 0, 0, Math.PI * 2); ctx.fill();
       }
     }
-
-    const player = state.player;
-    // Blink while invulnerable after a hit: hidden on every other tenth of a second.
-    if (player.invulnerable === 0 || Math.floor(player.invulnerable * 10) % 2 === 1) {
-      context.fillStyle = PALETTE.player;
-      context.fillRect(player.x, player.y, player.width, player.height);
+    // Stove flame under the wok.
+    ctx.fillStyle = `rgba(255,${140 + Math.floor(40 * Math.sin(state.time * 9))},40,0.85)`;
+    ctx.beginPath(); ctx.ellipse(595, 392, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
+    // Jars, bottles, banana leaves, kerupuk jar.
+    const jarColors = ['#d8a24a', '#7a9a5a', '#b05a3a', '#c9b48a'];
+    jarColors.forEach((c, i) => {
+      ctx.fillStyle = c;
+      rr(340 + i * 34, 356, 26, 44, 6); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(344 + i * 34, 360, 5, 34);
+    });
+    ctx.fillStyle = '#3f7a34';
+    ctx.beginPath(); ctx.ellipse(830, 385, 52, 12, -0.15, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(845, 378, 44, 10, 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(240,220,170,0.9)';
+    rr(880, 352, 46, 48, 6); ctx.fill();
+    ctx.fillStyle = '#d8b96a';
+    for (let i = 0; i < 3; i += 1) ctx.fillRect(884, 358 + i * 14, 38, 8);
+    // Drawer (laci) with the old nota inside once opened.
+    ctx.fillStyle = state.notaFound ? '#8a5a2b' : '#4a2f16';
+    rr(700, 430, 110, 70, 6); ctx.fill();
+    ctx.strokeStyle = '#2a1a0c'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#d8b96a';
+    ctx.beginPath(); ctx.arc(755, 465, 6, 0, Math.PI * 2); ctx.fill();
+    if (state.notaFound) {
+      ctx.fillStyle = '#f2ead0';
+      ctx.save(); ctx.translate(755, 452); ctx.rotate(-0.08);
+      ctx.fillRect(-26, -14, 52, 28);
+      ctx.fillStyle = '#5a4a2a';
+      ctx.fillRect(-20, -8, 40, 2); ctx.fillRect(-20, -2, 40, 2); ctx.fillRect(-20, 4, 28, 2);
+      ctx.restore();
+    }
+    // Small table: thermos, lilin, toples kerupuk.
+    ctx.fillStyle = '#5a3a1e';
+    ctx.fillRect(1000, 470, 130, 12);
+    ctx.fillRect(1010, 482, 10, 60);
+    ctx.fillRect(1110, 482, 10, 60);
+    ctx.fillStyle = '#c94f3d';
+    rr(1024, 420, 34, 52, 8); ctx.fill();
+    ctx.fillStyle = '#e8e0c8';
+    rr(1028, 412, 26, 12, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(255,220,150,0.9)';
+    ctx.beginPath(); ctx.arc(1090, 448, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f2ead0';
+    ctx.fillRect(1086, 452, 8, 18);
+    ctx.fillStyle = 'rgba(240,220,170,0.9)';
+    rr(1108, 432, 30, 40, 6); ctx.fill();
+    // Crates + fish scraps + sandals + mat on the ground.
+    ctx.fillStyle = '#6b4a26';
+    ctx.fillRect(180, 520, 120, 60);
+    ctx.fillRect(200, 500, 80, 60);
+    ctx.strokeStyle = '#3d2712'; ctx.lineWidth = 2;
+    ctx.strokeRect(180, 520, 120, 60);
+    ctx.strokeRect(200, 500, 80, 60);
+    if (!state.fishTaken) {
+      ctx.fillStyle = '#c9c9c9';
+      ctx.beginPath(); ctx.ellipse(240, 545, 26, 9, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(264, 542); ctx.lineTo(278, 534); ctx.lineTo(278, 552); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#222';
+      ctx.beginPath(); ctx.arc(228, 543, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#8a5a2b';
+    ctx.beginPath(); ctx.ellipse(330, 600, 26, 8, 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(368, 604, 26, 8, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7a4a3a';
+    ctx.fillRect(480, 596, 260, 10);
+    // Petromaks lamp hanging from the canopy — the single orange heart.
+    const lampX = 642; const lampY = 176;
+    const lg = ctx.createRadialGradient(lampX, lampY, 6, lampX, lampY, 190);
+    lg.addColorStop(0, `rgba(255,170,60,${0.55 * glow})`);
+    lg.addColorStop(0.4, `rgba(255,140,40,${0.22 * glow})`);
+    lg.addColorStop(1, 'rgba(255,140,40,0)');
+    ctx.fillStyle = lg;
+    ctx.fillRect(lampX - 200, lampY - 200, 400, 400);
+    ctx.strokeStyle = '#2a1a0c'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(lampX, 146); ctx.lineTo(lampX, lampY - 34); ctx.stroke();
+    ctx.fillStyle = '#3a3a42';
+    rr(lampX - 16, lampY - 38, 32, 12, 4); ctx.fill();
+    ctx.fillStyle = state.lamp === 'dead' ? '#3a3f4a' : `rgba(255,${190 + Math.floor(30 * glow)},90,${0.55 + 0.45 * glow})`;
+    ctx.beginPath(); ctx.ellipse(lampX, lampY - 6, 20, 26, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#22242e'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(lampX, lampY - 6, 20, 26, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(lampX - 20, lampY - 6); ctx.lineTo(lampX + 20, lampY - 6); ctx.stroke();
+    ctx.fillStyle = '#3a3a42';
+    rr(lampX - 24, lampY + 18, 48, 10, 4); ctx.fill();
+    ctx.fillStyle = '#2a2a32';
+    ctx.beginPath(); ctx.ellipse(lampX, lampY + 30, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
+    // Moths circling the lamp.
+    ctx.fillStyle = 'rgba(255,230,170,0.8)';
+    for (let i = 0; i < 4; i += 1) {
+      const a = state.time * 1.4 + (i * Math.PI) / 2;
+      ctx.beginPath(); ctx.arc(lampX + Math.cos(a) * 42, lampY - 4 + Math.sin(a * 1.3) * 26, 2.5, 0, Math.PI * 2); ctx.fill();
     }
   }
 
-  function drawHud(state) {
-    context.textBaseline = 'top';
-    text(scoreLabel(state.score), 24, 20, 28, PALETTE.text, 'left');
-    text(levelLabel(state.level), FIELD.width / 2, 20, 28, PALETTE.text, 'center');
-    const firstLife = FIELD.width - 24 - LIVES * (LIFE_SIZE + LIFE_GAP) + LIFE_GAP;
-    text('Lives', firstLife - 12, 20, 28, PALETTE.text, 'right');
-    for (let life = 0; life < LIVES; life += 1) {
-      context.fillStyle = life < state.lives ? PALETTE.player : PALETTE.ground;
-      context.fillRect(firstLife + life * (LIFE_SIZE + LIFE_GAP), 24, LIFE_SIZE, LIFE_SIZE);
+  function drawVendor(state) {
+    // The player: vendor behind the cart, apron, cap, hand on the wok.
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.ellipse(595, 430, 70, 12, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3d5a80';
+    rr(545, 300, 100, 110, 18); ctx.fill();
+    ctx.fillStyle = '#e8d9b0';
+    rr(560, 320, 70, 90, 10); ctx.fill();
+    ctx.fillStyle = '#a33327';
+    ctx.fillRect(560, 320, 70, 10);
+    // Head + cap + face.
+    ctx.fillStyle = '#c98d5f';
+    ctx.beginPath(); ctx.arc(595, 272, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2a4a6a';
+    ctx.beginPath(); ctx.arc(595, 262, 27, Math.PI, 0); ctx.fill();
+    ctx.fillRect(566, 258, 58, 8);
+    ctx.fillStyle = '#222';
+    ctx.beginPath(); ctx.arc(586, 272, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(604, 272, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#7a4a2a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(595, 282, 8, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    // Arm reaching to the wok, spatula in hand.
+    ctx.strokeStyle = '#3d5a80'; ctx.lineWidth = 13; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(640, 330); ctx.quadraticCurveTo(680, 350, 668, 372); ctx.stroke();
+    ctx.strokeStyle = '#c9b48a'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(668, 372); ctx.lineTo(640, 356); ctx.stroke();
+    ctx.fillStyle = '#8a8a92';
+    ctx.beginPath(); ctx.ellipse(636, 354, 10, 5, -0.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawCat(state) {
+    const spot = catSpotRect(state);
+    const x = spot.x; const y = spot.y;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath(); ctx.ellipse(x + spot.w / 2, y + spot.h - 4, spot.w / 2, 8, 0, 0, Math.PI * 2); ctx.fill();
+    // Black cat, orange rim light from the lamp, glowing eyes.
+    const glow = lampGlow(state);
+    ctx.fillStyle = '#0d0d12';
+    ctx.beginPath(); ctx.ellipse(x + 62, y + 42, 52, 24, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 102, y + 26, 20, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x + 88, y + 14); ctx.lineTo(x + 92, y - 8); ctx.lineTo(x + 100, y + 10); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x + 104, y + 10); ctx.lineTo(x + 112, y - 8); ctx.lineTo(x + 116, y + 14); ctx.closePath(); ctx.fill();
+    // Tail curled up.
+    ctx.strokeStyle = '#0d0d12'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x + 14, y + 44); ctx.quadraticCurveTo(x - 6, y + 20, x + 12, y + 2); ctx.stroke();
+    // Orange rim light along the back.
+    ctx.strokeStyle = `rgba(255,150,50,${0.35 + 0.5 * glow})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(x + 62, y + 40, 50, 22, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    // Glowing eyes.
+    ctx.fillStyle = '#ffd23e';
+    ctx.beginPath(); ctx.ellipse(x + 96, y + 24, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + 108, y + 24, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111';
+    ctx.fillRect(x + 95, y + 22, 2, 4);
+    ctx.fillRect(x + 107, y + 22, 2, 4);
+    // Whiskers.
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x + 118, y + 30); ctx.lineTo(x + 134, y + 26); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 118, y + 33); ctx.lineTo(x + 134, y + 36); ctx.stroke();
+    // The cat's shadow is not a cat's shadow — stage 3 of the inspection.
+    if (state.catStage >= 3) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.beginPath(); ctx.ellipse(x + 62, y + 62, 26, 30, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 62, y + 26, 13, 0, Math.PI * 2); ctx.fill();
     }
   }
 
-  function drawPanel(title, lines, prompt) {
-    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom;
-    const x = (FIELD.width - PANEL.width) / 2;
-    const y = (FIELD.height - height) / 2;
-    context.fillStyle = PALETTE.panel;
-    context.fillRect(x, y, PANEL.width, height);
-    context.textBaseline = 'alphabetic';
-    text(title, FIELD.width / 2, y + 78, 48, PALETTE.text, 'center');
-    for (let index = 0; index < lines.length; index += 1) {
-      text(lines[index], FIELD.width / 2, y + PANEL.top + index * PANEL.line, 22, PALETTE.muted, 'center');
+  function drawGhost(state, cust) {
+    const x = 150; const y = 330;
+    const bob = Math.sin(state.time * 1.2) * 5;
+    const glow = lampGlow(state);
+    // Ghosts are only fully visible in lamplight.
+    ctx.globalAlpha = 0.35 + 0.6 * glow;
+    ctx.fillStyle = '#dfe6f2';
+    // Shroud body.
+    ctx.beginPath();
+    ctx.moveTo(x + 20, y + 210);
+    ctx.quadraticCurveTo(x + 10, y + 90, x + 55, y + 60);
+    ctx.quadraticCurveTo(x + 100, y + 90, x + 92, y + 210);
+    ctx.quadraticCurveTo(x + 70, y + 196, x + 55, y + 210);
+    ctx.quadraticCurveTo(x + 40, y + 196, x + 20, y + 210);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(180,200,235,0.5)';
+    ctx.beginPath(); ctx.ellipse(x + 55, y + 150, 34, 46, 0, 0, Math.PI * 2); ctx.fill();
+    // Head.
+    ctx.fillStyle = '#e8edf7';
+    ctx.beginPath(); ctx.arc(x + 55, y + 52 + bob, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1a1a26';
+    ctx.beginPath(); ctx.ellipse(x + 46, y + 50 + bob, 4, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + 64, y + 50 + bob, 4, 6, 0, 0, Math.PI * 2); ctx.fill();
+    if (cust.id === 'mbak') {
+      // Long dark hair framing the face, umbrella held just above her head.
+      ctx.fillStyle = '#2a2018';
+      ctx.beginPath(); ctx.ellipse(x + 55, y + 56 + bob, 30, 30, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e8edf7';
+      ctx.beginPath(); ctx.arc(x + 55, y + 52 + bob, 24, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#7a2d3d';
+      ctx.beginPath(); ctx.moveTo(x - 10, y + 26 + bob); ctx.quadraticCurveTo(x + 55, y - 34 + bob, x + 120, y + 26 + bob); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#5a1f2c'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x + 55, y - 28 + bob); ctx.lineTo(x + 55, y + 24 + bob); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 55, y + 24 + bob); ctx.lineTo(x + 82, y + 60 + bob); ctx.stroke();
+      ctx.fillStyle = '#c9a24a';
+      ctx.beginPath(); ctx.ellipse(x + 30, y + 16 + bob, 8, 4, -0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3d5a80';
+      ctx.beginPath(); ctx.ellipse(x + 55, y + 44 + bob, 14, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1a1a26';
+      ctx.beginPath(); ctx.ellipse(x + 46, y + 50 + bob, 4, 6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x + 64, y + 50 + bob, 4, 6, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (cust.id === 'kafan') {
+      // Kafan cloth over the face, tied at the top.
+      ctx.fillStyle = '#e8e2d0';
+      ctx.beginPath(); ctx.arc(x + 55, y + 52 + bob, 28, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#c9bfa4';
+      ctx.beginPath(); ctx.moveTo(x + 40, y + 32 + bob); ctx.lineTo(x + 55, y + 18 + bob); ctx.lineTo(x + 70, y + 32 + bob); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#8a7a5a'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x + 34, y + 52 + bob); ctx.lineTo(x + 76, y + 52 + bob); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 34, y + 62 + bob); ctx.lineTo(x + 76, y + 62 + bob); ctx.stroke();
+    } else {
+      // Pak Sastro: old, kind, a peci and a batik sash; he knows the small name.
+      ctx.fillStyle = '#2a2a32';
+      ctx.beginPath(); ctx.arc(x + 55, y + 34 + bob, 26, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = '#8a5a2b';
+      ctx.beginPath(); ctx.ellipse(x + 55, y + 58 + bob, 10, 6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#a33327';
+      ctx.fillRect(x + 22, y + 120, 66, 14);
+      ctx.fillStyle = '#e8d9b0';
+      for (let i = 0; i < 4; i += 1) { ctx.beginPath(); ctx.arc(x + 30 + i * 18, y + 127, 3, 0, Math.PI * 2); ctx.fill(); }
     }
-    text(prompt, FIELD.width / 2, y + height - 40, 24, PALETTE.coin, 'center');
+    // Pale arms reaching from the shroud toward the warm cart.
+    ctx.fillStyle = '#dfe6f2';
+    ctx.beginPath(); ctx.ellipse(x + 16, y + 150 + bob, 10, 34, 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + 94, y + 150 + bob, 10, 34, -0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    // Order slip floating beside the ghost.
+    ctx.fillStyle = '#f2ead0';
+    ctx.save(); ctx.translate(x + 130, y + 120 + bob); ctx.rotate(0.06);
+    ctx.fillRect(-34, -22, 68, 44);
+    ctx.fillStyle = '#5a4a2a';
+    ctx.fillRect(-26, -14, 52, 2); ctx.fillRect(-26, -6, 52, 2); ctx.fillRect(-26, 2, 36, 2);
+    ctx.restore();
+    text('PESANAN', x + 130, y + 88 + bob, 11, '#ffd9a0', 'center');
   }
 
-  const TITLE_LINES = ['Dodge the red blocks. Catch the gold coins.', 'Move with ← → or A D.  Pause with P.', ''];
-  const PAUSED_LINES = ['The blocks will wait for you.'];
-  const OVER_LINES = ['', ''];
+  // ---- weather + texture ---------------------------------------------------------
+  function drawWeather(state) {
+    ctx.strokeStyle = 'rgba(180,200,255,0.28)';
+    ctx.lineWidth = 1;
+    for (const r of RAIN) {
+      const y = (r.y + state.time * r.s) % VIEW_H;
+      ctx.beginPath();
+      ctx.moveTo(r.x, y);
+      ctx.lineTo(r.x - 3, y + r.l);
+      ctx.stroke();
+    }
+    // Low mist over the road.
+    const mg = ctx.createLinearGradient(0, 480, 0, 620);
+    mg.addColorStop(0, 'rgba(160,180,220,0)');
+    mg.addColorStop(1, 'rgba(160,180,220,0.10)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(0, 480, VIEW_W, 140);
+    for (const g of GRAIN) {
+      ctx.fillStyle = `rgba(255,255,255,${g.a})`;
+      ctx.fillRect(g.x, g.y, 1.5, 1.5);
+    }
+    // Vignette.
+    const vg = ctx.createRadialGradient(640, 360, 260, 640, 360, 760);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,10,0.5)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  }
 
-  /** Paint one frame: the field, then the HUD or a panel for the screen the game is on. */
-  function draw(state, screen, best) {
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = PALETTE.backdrop;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
-    drawField(state);
-    if (screen === SCREEN_TITLE) {
-      TITLE_LINES[2] = bestLabel(best);
-      drawPanel('Block Dodger', TITLE_LINES, 'Press Space or click to start');
-      return;
+  // ---- UI ------------------------------------------------------------------------
+  function drawTopBar(state) {
+    ctx.fillStyle = 'rgba(8,10,24,0.88)';
+    ctx.fillRect(0, 0, VIEW_W, 46);
+    ctx.fillStyle = '#ffb347';
+    ctx.fillRect(0, 46, VIEW_W, 2);
+    text('WARUNG TENGAH MALAM', 18, 30, 19, '#ffd9a0', 'left', true);
+    text(`${clockText(state)}  ·  MALAM KE-1`, 300, 30, 17, '#eef1f5');
+    const obj = objectiveText(state);
+    ctx.font = font(14, false);
+    const ow = ctx.measureText(obj).width + 28;
+    pill(560, 10, ow, 26, 'rgba(255,179,71,0.16)', '#ffb347');
+    text(obj, 574, 28, 14, '#ffe9c4');
+    // Lamp gauge.
+    const gx = 1010;
+    text('PETROMAKS', gx, 18, 11, '#c9b48a');
+    ctx.fillStyle = '#22283a';
+    rr(gx, 22, 150, 12, 6); ctx.fill();
+    const frac = Math.max(0, state.fuel / 100);
+    ctx.fillStyle = state.fuel < 25 ? '#e5534b' : state.fuel < 40 ? '#ffb347' : '#ff8c2e';
+    if (frac > 0) { rr(gx, 22, 150 * frac, 12, 6); ctx.fill(); }
+    text(`${Math.round(state.fuel)}%`, gx + 158, 33, 12, '#eef1f5');
+    text(`HANTU ${state.served}/3`, 880, 30, 14, '#9fd8ff');
+  }
+
+  function drawLabels(state) {
+    const hot = state.highlight || state.hover;
+    // Highlight ring first, so it never crosses the label pills.
+    if (hot && HOTSPOTS[hot]) {
+      const h = hot === 'cat' ? catSpotRect(state) : HOTSPOTS[hot];
+      const pulse = 3 + Math.sin(state.time * 4) * 1.5;
+      ctx.strokeStyle = '#ffb347';
+      ctx.lineWidth = pulse;
+      ctx.setLineDash([10, 6]);
+      rr(h.x - 6, h.y - 6, h.w + 12, h.h + 12, 10);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
-    drawHud(state);
-    if (screen === SCREEN_PAUSED) drawPanel('Paused', PAUSED_LINES, 'Press P to resume');
-    else if (screen === SCREEN_OVER) {
-      OVER_LINES[0] = finalLabel(state.score);
-      OVER_LINES[1] = bestLabel(best);
-      drawPanel('Game over', OVER_LINES, 'Press Space or click to play again');
+    const lamp = HOTSPOTS.lamp;
+    labelTag(lamp.x + lamp.w / 2, lamp.y - 40, 'PETROMAKS', state.lamp === 'lit' ? 'menyala · minyak ' + Math.round(state.fuel) + '%' : 'redup — pompa longgar', hot === 'lamp');
+    const cart = HOTSPOTS.cart;
+    labelTag(cart.x + 150, cart.y - 40, 'GEROBAK NASI GORENG', 'wajan · laci · menu kapur', hot === 'cart' || hot === 'wajan');
+    const spot = catSpotRect(state);
+    labelTag(spot.x + spot.w / 2, spot.y - 40, 'KUCING HITAM', 'penjaga warung', hot === 'cat');
+    labelTag(170, 170, 'JALAN GELAP', 'pelanggan datang dari sini', hot === 'road');
+    if (!state.fishTaken) labelTag(245, 500, 'SISA IKAN', 'ambil untuk kucing', hot === 'fish');
+    labelTag(1065, 392, 'TERMOS KOPI', 'kopi tubruk Bapak', hot === 'thermos');
+    if (state.notaFound) labelTag(755, 512, 'NOTA: PESANAN SASTRO', 'nasi goreng spesial', hot === 'drawer');
+    else labelTag(755, 512, 'LACI GEROBAK', 'macet — buka pakai obeng', hot === 'drawer');
+    const cust = state.customer;
+    if (cust) labelTag(205, 268, cust.name.toUpperCase(), cust.order, hot === 'customer');
+    if (state.dishReady) {
+      pill(560, 300, 190, 30, 'rgba(20,40,20,0.92)', '#7ac74f');
+      text(`✓ ${state.dishReady.toUpperCase()} SIAP`, 655, 320, 13, '#c9f2a8', 'center');
     }
+    if (state.cooking) {
+      const c = state.cooking;
+      const frac = 1 - c.left / c.total;
+      ctx.fillStyle = 'rgba(8,10,24,0.85)';
+      rr(520, 300, 240, 30, 8); ctx.fill();
+      ctx.fillStyle = '#ff8c2e';
+      rr(528, 308, 224 * frac, 14, 6); ctx.fill();
+      text(`MEMASAK ${c.dish.toUpperCase()}…`, 640, 322, 12, '#ffe9c4', 'center');
+    }
+  }
+
+  function drawDialog(state) {
+    if (!state.dialog) return;
+    const d = state.dialog;
+    ctx.fillStyle = 'rgba(8,10,24,0.92)';
+    rr(180, 556, 920, 84, 10); ctx.fill();
+    ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.stroke();
+    // Portrait chip.
+    ctx.fillStyle = d.portrait === 'kucing' ? '#0d0d12' : d.portrait === 'kamu' ? '#3d5a80' : '#dfe6f2';
+    rr(196, 570, 56, 56, 8); ctx.fill();
+    if (d.portrait === 'kucing') {
+      ctx.fillStyle = '#ffd23e';
+      ctx.beginPath(); ctx.ellipse(216, 592, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(232, 592, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0d0d12';
+      ctx.beginPath(); ctx.moveTo(208, 578); ctx.lineTo(212, 566); ctx.lineTo(218, 576); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(230, 576); ctx.lineTo(236, 566); ctx.lineTo(240, 578); ctx.closePath(); ctx.fill();
+    } else if (d.portrait === 'kamu') {
+      ctx.fillStyle = '#c98d5f';
+      ctx.beginPath(); ctx.arc(224, 596, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#2a4a6a';
+      ctx.beginPath(); ctx.arc(224, 588, 16, Math.PI, 0); ctx.fill();
+    } else {
+      ctx.fillStyle = '#e8edf7';
+      ctx.beginPath(); ctx.arc(224, 596, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1a1a26';
+      ctx.beginPath(); ctx.ellipse(218, 594, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(230, 594, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+      if (d.portrait === 'mbak') {
+        ctx.fillStyle = '#7a2d3d';
+        ctx.beginPath(); ctx.moveTo(204, 584); ctx.quadraticCurveTo(224, 566, 244, 584); ctx.closePath(); ctx.fill();
+      } else if (d.portrait === 'sastro') {
+        ctx.fillStyle = '#2a2a32';
+        ctx.beginPath(); ctx.arc(224, 586, 15, Math.PI, 0); ctx.fill();
+      } else if (d.portrait === 'kafan') {
+        ctx.strokeStyle = '#8a7a5a'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(210, 594); ctx.lineTo(238, 594); ctx.stroke();
+      }
+    }
+    text(d.speaker, 268, 584, 15, '#ffd9a0', 'left', true);
+    // Wrap the line to two rows.
+    ctx.font = font(16, false);
+    const words = d.text.split(' ');
+    let line = '';
+    let y = 606;
+    for (const w of words) {
+      if (ctx.measureText(line + w).width > 800 && line) {
+        text(line.trim(), 268, y, 16, '#f2ead0');
+        line = '';
+        y += 20;
+      }
+      line += w + ' ';
+    }
+    if (line.trim()) text(line.trim(), 268, y, 16, '#f2ead0');
+    text('KLIK UNTUK LANJUT ▸', 1064, 628, 11, '#c9b48a', 'right');
+  }
+
+  function drawInventory(state) {
+    ctx.fillStyle = 'rgba(8,10,24,0.94)';
+    ctx.fillRect(0, 648, VIEW_W, 72);
+    ctx.fillStyle = '#ffb347';
+    ctx.fillRect(0, 648, VIEW_W, 2);
+    text('INVENTARIS', 18, 676, 13, '#c9b48a');
+    const slots = [
+      { id: 'korek', x: 130 },
+      { id: 'obeng', x: 330 },
+    ];
+    for (const slot of slots) {
+      const item = slot.id === 'korek'
+        ? { name: 'KOREK API', sub: 'nyalakan petromaks' }
+        : { name: 'OBENG', sub: 'kencangkan · buka laci' };
+      const sel = state.selected === slot.id;
+      ctx.save();
+      if (sel) { ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 12; }
+      rr(slot.x, 658, 180, 52, 8);
+      ctx.fillStyle = sel ? 'rgba(80,50,10,0.95)' : 'rgba(32,36,52,0.95)';
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = sel ? '#ffb347' : 'rgba(255,179,71,0.4)';
+      ctx.lineWidth = sel ? 2.5 : 1.5;
+      ctx.stroke();
+      // Icons drawn, not images.
+      if (slot.id === 'korek') {
+        ctx.fillStyle = '#c94f3d';
+        rr(slot.x + 14, 676, 10, 26, 3); ctx.fill();
+        ctx.fillStyle = '#ffb347';
+        ctx.beginPath(); ctx.ellipse(slot.x + 19, 668, 6, 9, 0, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.strokeStyle = '#c9c9c9'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(slot.x + 16, 700); ctx.lineTo(slot.x + 26, 668); ctx.stroke();
+        ctx.fillStyle = '#a33327';
+        ctx.fillRect(slot.x + 10, 694, 14, 12);
+      }
+      text(item.name, slot.x + 40, 680, 15, sel ? '#ffd9a0' : '#f2ead0');
+      text(item.sub, slot.x + 40, 700, 11, '#c9b48a');
+      if (sel) text('DIPILIH', slot.x + 168, 680, 11, '#ffb347', 'right');
+    }
+    text('Tidak semua pelanggan datang untuk makan. Ada yang datang untuk berpamitan.', 560, 680, 14, '#9fb0d8', 'left', true);
+    text('Klik item lalu klik hotspot · Klik kanan = periksa', 560, 702, 11, '#6a7694');
+    if (state.feedback && state.time < state.feedback.until) {
+      ctx.font = font(15, false);
+      const w = ctx.measureText(state.feedback.text).width + 30;
+      pill(640 - w / 2, 60, w, 30, 'rgba(20,40,20,0.92)', '#7ac74f');
+      text(state.feedback.text, 640, 80, 15, '#c9f2a8', 'center');
+    }
+  }
+
+  function drawChoice(state) {
+    if (!state.choice) return;
+    ctx.fillStyle = 'rgba(4,6,16,0.72)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillStyle = 'rgba(8,10,24,0.97)';
+    rr(340, 220, 600, 260, 12); ctx.fill();
+    ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.stroke();
+    text('23.59 — PILIHAN TERAKHIR', 640, 262, 18, '#ffd9a0', 'center', true);
+    text('Pak Sastro menunggumu di ujung jalan. Bapakmu sudah menunggumu di rumah.', 640, 296, 15, '#f2ead0', 'center');
+    text('Apa yang kamu lakukan sebelum tengah malam?', 640, 320, 14, '#c9b48a', 'center');
+    // Buttons are drawn; main.js hit-tests the same rectangles.
+    pill(390, 350, 500, 48, 'rgba(255,140,46,0.2)', '#ffb347');
+    text('LAYANI PESANAN TERAKHIR — selesaikan pesanan Bapak', 640, 380, 15, '#ffe9c4', 'center');
+    pill(390, 410, 500, 48, 'rgba(120,140,200,0.14)', '#9fb0d8');
+    text('TUTUP WARUNG — matikan petromaks, pulang', 640, 440, 15, '#eef1f5', 'center');
+  }
+
+  function drawEnding(state) {
+    ctx.fillStyle = '#070b1d';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const titles = {
+      true: 'ENDING — PESANAN TERAKHIR SELESAI',
+      normal: 'ENDING — WARUNG TUTUP',
+      bad: 'ENDING — PETROMAKS PADAM',
+    };
+    const colors = { true: '#ffb347', normal: '#9fd8ff', bad: '#e5534b' };
+    text('WARUNG TENGAH MALAM', 640, 150, 22, '#c9b48a', 'center', true);
+    text(titles[state.ending] || '', 640, 210, 30, colors[state.ending] || '#fff', 'center', true);
+    ctx.font = font(17, false);
+    const words = state.endingText.split(' ');
+    let line = '';
+    let y = 270;
+    for (const w of words) {
+      if (ctx.measureText(line + w).width > 760 && line) {
+        text(line.trim(), 640, y, 17, '#f2ead0', 'center');
+        line = '';
+        y += 28;
+      }
+      line += w + ' ';
+    }
+    if (line.trim()) text(line.trim(), 640, y, 17, '#f2ead0', 'center');
+    text(`Pelanggan dilayani: ${state.served}/3  ·  Jam: ${clockText(state)}`, 640, y + 60, 15, '#9fb0d8', 'center');
+    text('Klik untuk bermain lagi', 640, y + 110, 15, '#ffb347', 'center');
+  }
+
+  function draw(state, screen) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#070b1d';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
+    if (screen === SCREEN_ENDING) { drawEnding(state); return; }
+    drawSky(state);
+    drawRoad(state);
+    if (state.customer) drawGhost(state, state.customer);
+    drawCart(state);
+    drawVendor(state);
+    drawCat(state);
+    drawWeather(state);
+    drawTopBar(state);
+    drawLabels(state);
+    drawDialog(state);
+    drawInventory(state);
+    drawChoice(state);
   }
 
   resize();

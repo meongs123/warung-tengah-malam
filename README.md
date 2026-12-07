@@ -20,7 +20,7 @@ Survive until 00:00, keep the petromaks lit, and serve whoever comes. The first 
 
 ## The hook: the petromaks
 
-The petromaks is the light source and the main timer. It dims over the night and loses pressure: a loose pump bolt must be tightened with the obeng, then relit with the korek. If it dies, the bad ending follows. Fuel runs 74% → 68% → 61% across the three staged shots; the clock runs 23:47 → 23:51 → 00:00.
+The petromaks is the light source and the main timer. It dims over the night and loses pressure: a loose pump bolt must be tightened with the obeng, then relit with the korek. If it dies, the bad ending follows. Fuel runs 74% → 68% → 74% → 61% across the four staged shots; the clock runs 23:47 → 23:51 → 23:48 → 00:00.
 
 ## The three chained puzzles
 
@@ -54,9 +54,10 @@ The twist: your father used to stay open until midnight to serve people who had 
 
 All 1280×720 JPEG, ≤256 KiB, real renders from staged runs (`?shot=N`, frozen with `window.__shotReady`):
 
-- `screenshots/1-cover.jpg` (116,319 B, sha `075aeaa1…`) — the warung at night, petromaks lit, cat under the cart.
-- `screenshots/2-puzzle.jpg` (124,781 B, sha `fef3ef0e…`) — Pak Kafan at the cart, "NOTA TUA DITEMUKAN", fuel 68%.
-- `screenshots/3-ending.jpg` (123,592 B, sha `50ac0710…`) — the true-ending payoff, 00:00, "PESANAN TERAKHIR SELESAI — ENDING SEJATI", fuel 61%.
+- `screenshots/1-cover.jpg` (164,712 B, sha `806c2686…`) — the warung at night, petromaks lit, cat on the counter.
+- `screenshots/2-puzzle.jpg` (161,711 B, sha `7d507d2d…`) — Pak Kafan at the cart, "NOTA TUA DITEMUKAN", fuel 68%.
+- `screenshots/3-dialogue.jpg` (163,616 B, sha `123bf0d1…`) — Mbak Berpayung ordering, "Mas, jangan terlalu lama ya. Saya sudah ditunggu.", cat under the cart, fuel 74%.
+- `screenshots/4-ending.jpg` (157,537 B, sha `b827cd22…`) — the true-ending payoff, 00:00, "PESANAN TERAKHIR SELESAI — ENDING SEJATI", fuel 61%.
 
 ## Tests and determinism
 
@@ -77,12 +78,12 @@ Serve `game/` with any static server (`node serve.ts`, then open http://localhos
 - `game/src/input.js` — click / inventory / dialogue input
 - `game/src/shots.js` — shot scenes (`?shot=N`)
 - `game/src/audio.js` — procedural WebAudio (rain, flame, wok, bell)
-- `shots.json` — the three submission shots
-- `screenshots/` — the three submission screenshots
+- `shots.json` — the four submission shots
+- `screenshots/` — the four submission screenshots
 
 ## Known gaps (honest)
 
-- The art is flat vector, not hand-painted — accepted for this round; a full repaint did not fit the window.
+- The scene is a painted photo background with 3D character sprites (R3); the ghost figures stay stylised renders, not live photography.
 - The cover carries 8 label pills and reads crowded at thumbnail size.
 - `game/src/render.js` is a 752-line monolith.
 - The cat's father-shaped shadow in shot 3 reads as a dark lump at 768 px thumbnail (clearer at full size).

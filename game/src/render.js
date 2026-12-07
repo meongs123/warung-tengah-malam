@@ -695,7 +695,9 @@ export function createRenderer(canvas) {
     // Above the fish, one row higher than the drawer label: the two pills
     // are too wide to share the y 548 row (fish pill ends ~941, drawer pill
     // starts ~894). y 500 clears the drawer label, the dialog, and cat spot 0.
-    if (!state.fishTaken) labelTag(875, 500, 'SISA IKAN', 'ambil untuk kucing', hot === 'fish');
+    // x 800 (not 875): centred on the fish the pill ran into the cat pill at
+    // spot 0 (cat pill starts ~916, fish pill ended ~943) and clipped its "K".
+    if (!state.fishTaken) labelTag(800, 500, 'SISA IKAN', 'ambil untuk kucing', hot === 'fish');
     labelTag(1140, 500, 'TERMOS KOPI', 'kopi tubruk Bapak', hot === 'thermos');
     if (state.notaFound) labelTag(990, 548, 'NOTA: PESANAN SASTRO', 'nasi goreng spesial', hot === 'drawer');
     else labelTag(990, 548, 'LACI GEROBAK', 'macet — buka pakai obeng', hot === 'drawer');
@@ -853,7 +855,7 @@ export function createRenderer(canvas) {
     ctx.fillStyle = 'rgba(8,10,24,0.97)';
     rr(340, 220, 600, 260, 12); ctx.fill();
     ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.stroke();
-    text('23.59 — PILIHAN TERAKHIR', 640, 262, 18, '#ffd9a0', 'center', true);
+    text(`${clockText(state)} — PILIHAN TERAKHIR`, 640, 262, 18, '#ffd9a0', 'center', true);
     text('Pak Sastro menunggumu di ujung jalan. Bapakmu sudah menunggumu di rumah.', 640, 296, 15, '#f2ead0', 'center');
     text('Apa yang kamu lakukan sebelum tengah malam?', 640, 320, 14, '#c9b48a', 'center');
     // Buttons are drawn; main.js hit-tests the same rectangles.
@@ -906,6 +908,16 @@ export function createRenderer(canvas) {
       // Normal / bad endings stay flat, as before.
       ctx.fillStyle = '#070b1d';
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      if (state.ending === 'bad') {
+        // The bad-ending text promises glowing cat eyes in the dark — draw them.
+        ctx.save();
+        ctx.fillStyle = '#ffd94d';
+        ctx.shadowColor = '#ffd94d';
+        ctx.shadowBlur = 18;
+        ctx.beginPath(); ctx.ellipse(605, 540, 17, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(675, 540, 17, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
     }
     const titles = {
       true: 'ENDING — PESANAN TERAKHIR SELESAI',
